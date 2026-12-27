@@ -1,0 +1,32 @@
+Third-party test data - NOT covered by this project's MIT license.
+
+This directory holds APFS disk images made by macOS, from two sources.
+
+1. From the dissect.apfs project (https://github.com/fox-it/dissect.apfs,
+   tests/_data/), licensed under the GNU Affero General Public License,
+   version 3 (full text in LICENSE-AGPL-3.0.txt in this directory):
+
+     case_insensitive.bin.gz       case_insensitive_beta.bin.gz
+     case_sensitive.bin.gz         case_sensitive_beta.bin.gz
+     corrupt.bin.gz                encrypted.bin.gz
+     jhfs_converted.bin.gz         large.bin.gz
+     snapshot.bin.gz
+
+   They are verbatim copies of the upstream files: not decompressed,
+   repackaged or changed in any way.
+
+2. Made for this project on a real macOS (scripts in tools/macos-sample),
+   under this project's MIT license: every macos-*.bin.gz file and
+   macos-misc.manifest.
+
+SHA256SUMS lists the SHA-256 of the files of the first group and of
+macos-encrypted.bin.gz.
+
+When the tests need fixtures/apfs-mac/<name>.bin it does not exist, so
+tests/all/apfs_common.rs (fetch_mac) decompresses <name>.bin.gz into it. The
+decompressed .bin is a local working copy and is not part of what is
+distributed; it is only read by the tests (writes go to copies). A missing
+.bin.gz of the first group is downloaded from the upstream repository above.
+
+These files are test data only. They are not linked into, or part of, the
+rawfscore library or the GUI executable.

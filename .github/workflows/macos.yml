@@ -1,0 +1,37 @@
+name: macos
+
+# Runs one script of this project on a real macOS (GitHub runner), from the
+# folder of the script. What it writes to ./out comes back as the artifact
+# `mac-out`. Started by hand only:
+#   gh workflow run macos.yml -f script=tools/macos-sample/make_sample.sh
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: "path of the script (.sh) in this project"
+        required: true
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the script
+        env:
+          SCRIPT: ${{ inputs.script }}
+        run: |
+          set -o pipefail
+          sw_vers
+          mkdir -p "$GITHUB_WORKSPACE/mac-out"
+          cd "$(dirname "$SCRIPT")"
+          status=0
+          bash "./$(basename "$SCRIPT")" 2>&1 | tee "$GITHUB_WORKSPACE/mac-out/run.log" || status=$?
+          if [ -d out ]; then cp -R out/. "$GITHUB_WORKSPACE/mac-out/"; fi
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-out
+          path: mac-out/
+          if-no-files-found: warn

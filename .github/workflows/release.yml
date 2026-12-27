@@ -1,0 +1,119 @@
+name: Build release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The tag of a release names the version the executable carries.
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag matches Cargo.toml and the FileVersion of app.rc
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          file_version=$(sed -n 's/.*VALUE "FileVersion",[[:space:]]*"\([^"]*\)".*/\1/p' app.rc | head -n 1)
+          tag="${TAG#v}"
+          echo "tag: $tag; Cargo.toml: $cargo_version.0; app.rc FileVersion: $file_version"
+          if [ -z "$cargo_version" ] || [ -z "$file_version" ]; then
+            echo "::error::could not read the version from Cargo.toml or app.rc"
+            exit 1
+          fi
+          if [ "$tag" != "$cargo_version.0" ] || [ "$tag" != "$file_version" ]; then
+            echo "::error::the tag $TAG does not match Cargo.toml ($cargo_version.0) and app.rc ($file_version)"
+            exit 1
+          fi
+
+  clippy:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust nightly
+        run: rustup toolchain install nightly --profile minimal --component rust-src --component clippy --target x86_64-pc-windows-msvc
+
+      - name: Clippy, warnings are errors
+        run: cargo +nightly clippy --release --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+
+  build:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust nightly
+        run: rustup toolchain install nightly --profile minimal --component rust-src --target x86_64-pc-windows-msvc
+
+      - name: Test (unit tests; the filesystem fixtures are built in ci.yml, on Linux)
+        run: cargo +nightly test --lib
+
+      # RUSTFLAGS of the environment replaces the flags of .cargo/config.toml: the same ones here.
+      - name: Build (smallest executable, stops on panic)
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static -C control-flow-guard
+        run: cargo +nightly build --profile small --target x86_64-pc-windows-msvc -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size
+
+      - name: The executable needs no C runtime DLL
+        shell: pwsh
+        run: |
+          $exe = "target\x86_64-pc-windows-msvc\small\RawFSManager.exe"
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem (Join-Path $vs "VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe") | Sort-Object FullName | Select-Object -Last 1
+          if (-not $dumpbin) { throw "dumpbin.exe not found" }
+          $out = & $dumpbin.FullName /dependents $exe | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin failed" }
+          Write-Host $out
+          if ($out -match 'vcruntime|msvcp|ucrtbase|api-ms-win-crt') {
+            throw "the executable depends on the C runtime as a DLL"
+          }
+
+      - name: Package the executable with the third-party licenses
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/small/RawFSManager.exe pkg/
+          Copy-Item THIRD-PARTY-LICENSES.txt pkg/
+          Compress-Archive -Path pkg/* -DestinationPath RawFSManager-windows-x64.zip
+
+      - name: Keep the zip as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RawFSManager-windows-x64
+          path: RawFSManager-windows-x64.zip
+
+  # The only job that may write to the release.
+  publish:
+    if: github.event_name == 'release'
+    needs: [build, clippy]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Get the zip of the build
+        uses: actions/download-artifact@v4
+        with:
+          name: RawFSManager-windows-x64
+
+      - name: Attach the zip and the SHA-256 of the executable to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.release.tag_name }}"
+          $zip = "RawFSManager-$tag.zip"
+          $sha = "RawFSManager-$tag.exe.sha256.txt"
+          Expand-Archive RawFSManager-windows-x64.zip -DestinationPath pkg
+          Copy-Item RawFSManager-windows-x64.zip $zip
+          $hash = (Get-FileHash pkg/RawFSManager.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path $sha -Value "$hash  RawFSManager.exe" -Encoding ascii
+          gh release upload $tag $zip $sha --clobber --repo "${{ github.repository }}"

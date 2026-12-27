@@ -1,0 +1,104 @@
+=== sb-apfs.sparsebundle
+hdiutil: verify: "/Users/runner/work/apfs-mac/apfs-mac/work/sb-apfs.sparsebundle" has no checksum.
+verify exit 1
+/dev/disk7          	GUID_partition_scheme          	
+/dev/disk7s1        	Apple_APFS                     	
+/dev/disk8          	EF57347C-0000-11AA-AA11-0030654	
+/dev/disk8s1        	41504653-0000-11AA-AA11-0030654	
+** Checking the container superblock.
+   Checking the checkpoint with transaction ID 48.
+** Checking the space manager.
+** Checking the space manager free queue trees.
+** Checking the object map.
+** Checking volume /dev/rdisk8s1.
+** Checking the APFS volume superblock.
+   The volume RFSDMG was formatted by newfs_apfs (2811.160.7.702.4) and last modified by RawFSManager apfs.
+** Checking the object map.
+** Checking the snapshot metadata tree.
+** Checking the snapshot metadata.
+** Checking the fsroot tree.
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk8s1 with UUID BFB24789-9128-496F-B64F-CCEAF4044672 appears to be OK.
+** Verifying allocated space.
+** The container /dev/disk7s1 appears to be OK.
+fsck_apfs exit 0
+files: identical
+=== sbsmall-apfs.sparsebundle
+hdiutil: verify: "/Users/runner/work/apfs-mac/apfs-mac/work/sbsmall-apfs.sparsebundle" has no checksum.
+verify exit 1
+/dev/disk7          	GUID_partition_scheme          	
+/dev/disk7s1        	Apple_APFS                     	
+/dev/disk8          	EF57347C-0000-11AA-AA11-0030654	
+/dev/disk8s1        	41504653-0000-11AA-AA11-0030654	
+** Checking the container superblock.
+   Checking the checkpoint with transaction ID 48.
+** Checking the space manager.
+** Checking the space manager free queue trees.
+** Checking the object map.
+** Checking volume /dev/rdisk8s1.
+** Checking the APFS volume superblock.
+   The volume RFSDMG was formatted by newfs_apfs (2811.160.7.702.4) and last modified by RawFSManager apfs.
+** Checking the object map.
+** Checking the snapshot metadata tree.
+** Checking the snapshot metadata.
+** Checking the fsroot tree.
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk8s1 with UUID 45E39DAF-53C1-440D-BC69-41C8B4257329 appears to be OK.
+** Verifying allocated space.
+** The container /dev/disk7s1 appears to be OK.
+fsck_apfs exit 0
+files: identical
+=== sparse-apfs.sparseimage
+hdiutil: verify: "/Users/runner/work/apfs-mac/apfs-mac/work/sparse-apfs.sparseimage" has no checksum.
+verify exit 1
+/dev/disk7          	GUID_partition_scheme          	
+/dev/disk7s1        	Apple_APFS                     	
+/dev/disk8          	EF57347C-0000-11AA-AA11-0030654	
+/dev/disk8s1        	41504653-0000-11AA-AA11-0030654	
+** Checking the container superblock.
+   Checking the checkpoint with transaction ID 48.
+** Checking the space manager.
+** Checking the space manager free queue trees.
+** Checking the object map.
+** Checking volume /dev/rdisk8s1.
+** Checking the APFS volume superblock.
+   The volume RFSDMG was formatted by newfs_apfs (2811.160.7.702.4) and last modified by RawFSManager apfs.
+** Checking the object map.
+** Checking the snapshot metadata tree.
+** Checking the snapshot metadata.
+** Checking the fsroot tree.
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk8s1 with UUID B15B74F0-50C7-4730-8286-8A1D59EC0F27 appears to be OK.
+** Verifying allocated space.
+** The container /dev/disk7s1 appears to be OK.
+fsck_apfs exit 0
+files: identical
+=== udrw-apfs.dmg
+hdiutil: verify: "/Users/runner/work/apfs-mac/apfs-mac/work/udrw-apfs.dmg" has no checksum.
+verify exit 1
+/dev/disk7          	GUID_partition_scheme          	
+/dev/disk7s1        	Apple_APFS                     	
+/dev/disk8          	EF57347C-0000-11AA-AA11-0030654	
+/dev/disk8s1        	41504653-0000-11AA-AA11-0030654	
+** Checking the container superblock.
+   Checking the checkpoint with transaction ID 47.
+** Checking the space manager.
+** Checking the space manager free queue trees.
+** Checking the object map.
+** Checking volume /dev/rdisk8s1.
+** Checking the APFS volume superblock.
+   The volume RFSDMG was formatted by newfs_apfs (2811.160.7.702.4) and last modified by RawFSManager apfs.
+** Checking the object map.
+** Checking the snapshot metadata tree.
+** Checking the snapshot metadata.
+** Checking the fsroot tree.
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk8s1 with UUID D90E6870-7214-4FF2-88B8-7C009F72C980 appears to be OK.
+** Verifying allocated space.
+** The container /dev/disk7s1 appears to be OK.
+fsck_apfs exit 0
+files: identical

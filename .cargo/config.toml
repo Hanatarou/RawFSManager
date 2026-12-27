@@ -1,0 +1,15 @@
+[term]
+color = "auto"
+
+[alias]
+# Full quality gate used by CI and recommended before every release.
+qa = ["fmt", "--all", "--", "--check"]
+lint = "clippy --all-targets -- -D warnings"
+# The `testing` feature is already on in every `cargo test` (the crate is its
+# own dev-dependency with it).
+test-all = "test --workspace"
+
+# The Windows executable carries its C runtime and checks indirect calls (the release workflow
+# sets the same flags in RUSTFLAGS, which replaces these).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "control-flow-guard"]

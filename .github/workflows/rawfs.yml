@@ -1,0 +1,207 @@
+name: rawfs
+
+# Test jobs of RawFSManager that need a real Linux kernel (KVM, device-mapper, f2fs).
+# Started by hand only: gh workflow run rawfs.yml -f job=luks
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "luks | luksnew | f2fs | f2fsmore | f2fs16k | apfsjudges"
+        default: luks
+      filter:
+        description: "test name filter of the luks job"
+        default: luks
+      require:
+        description: "RAWFS_REQUIRE_TOOLS for the luks job (1 or 0)"
+        default: "1"
+
+env:
+  RAWFS_SKIP_RESOURCES: "1"
+  CARGO_TERM_COLOR: never
+
+jobs:
+  luks:
+    if: inputs.job == 'luks'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cryptsetup e2fsprogs btrfs-progs zfsutils-linux python3 xz-utils lvm2
+          sudo apt-get install -y linux-modules-extra-$(uname -r) 2>&1 | tail -n 1 || true
+          sudo modprobe -a dm_mod dm_crypt dm_integrity authenc xts essiv algif_aead algif_skcipher chacha20poly1305 poly1305 cmac ccm gcm hmac sha256 2>&1 || true
+          grep -rl algif_aead /etc/modprobe.d /usr/lib/modprobe.d 2>/dev/null | tee /tmp/blk.txt
+          for f in $(cat /tmp/blk.txt); do sudo sed -i '/algif_aead/d' $f; done
+          sudo modprobe algif_aead && echo "algif_aead loaded"
+          cryptsetup --version; uname -r
+      - name: Diagnose integrity
+        continue-on-error: true
+        run: |
+          truncate -s 16M /tmp/di.img
+          echo -n pass | sudo cryptsetup luksFormat --batch-mode --key-file - --type luks2 --cipher aes-xts-plain64 --key-size 512 --integrity hmac-sha256 --sector-size 512 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --debug /tmp/di.img 2>&1 | tail -n 25
+          sudo dmesg | tail -n 5
+          echo ---gcm; truncate -s 16M /tmp/dg.img
+          echo -n pass | sudo cryptsetup luksFormat --batch-mode --key-file - --type luks2 --cipher aes-gcm-random --key-size 256 --integrity aead --pbkdf pbkdf2 --pbkdf-force-iterations 1000 /tmp/dg.img 2>&1 | tail -n 5
+      - name: Build the tests
+        run: cargo test --test all --no-run 2>&1 | tail -n 3
+      - name: LUKS tests (root, real dm-crypt)
+        run: |
+          set -o pipefail
+          sudo -E env "PATH=$PATH" ${{ inputs.require == '1' && 'RAWFS_REQUIRE_TOOLS=1' || 'X=1' }} cargo test --test all ${{ inputs.filter }} -- --test-threads=1 --nocapture 2>&1 | grep -aE -A2 "^test |test result|panicked|skipping|luksFormat|Cannot|not supported|Unsupported" | tee luks.log
+      - name: Kernel messages
+        if: always()
+        run: |
+          sudo dmesg | tail -n 40 | tee dmesg.log; lsmod | grep -E "dm_|authenc|cmac|chacha|ccm" || true
+          ls -la /tmp/rawfs-luksint-* 2>/dev/null | head; for f in /tmp/rawfs-luksint-*; do [ -f "$f" ] && gzip -9 -c "$f" > "$(basename $f).gz"; done; ls *.gz 2>/dev/null | head
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: luks-out
+          path: |
+            luks.log
+            dmesg.log
+            *.gz
+
+  f2fs:
+    if: inputs.job == 'f2fs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends f2fs-tools python3 xz-utils
+          sudo modprobe f2fs 2>&1 || (sudo apt-get install -y linux-modules-extra-$(uname -r) && sudo modprobe f2fs)
+          lsmod | grep f2fs; uname -r; fsck.f2fs -V 2>&1 | head -2
+      - name: Judge
+        run: |
+          set -o pipefail
+          printf '#!/bin/sh\nexec sudo bash "$1"\n' > /tmp/linux_job.sh; chmod +x /tmp/linux_job.sh
+          LINUX_JOB=/tmp/linux_job.sh bash tools/judge_f2fs.sh /tmp/fj 2>&1 | tee f2fs.log
+      - name: Alias judge (device_alias volume, kernel mount)
+        run: |
+          set -o pipefail
+          sudo bash tools/install_judges.sh f2fs 2>&1 | tail -n 2
+          mkdir -p /tmp/fa
+          F2FS_JUDGE_DIR=/tmp/fa PATH=/usr/local/sbin:$PATH cargo test --test all f2fs_alias_judge_prepare -- --ignored 2>&1 | tail -n 3
+          sed 's|^T=.*|T=/usr/local/sbin|' tools/judge_f2fs_alias.sh > /tmp/alias.sh
+          sudo bash /tmp/alias.sh /tmp/fa 2>&1 | tee f2fs_alias.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f2fs-out
+          path: |
+            f2fs.log
+            f2fs_alias.log
+
+  f2fs16k:
+    if: inputs.job == 'f2fs16k'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm ipxe-qemu kmod xz-utils zstd cpio python3 curl dpkg
+          sudo bash tools/install_judges.sh f2fs
+      - name: Judge
+        run: |
+          set -o pipefail
+          bash tools/f2fs16k_runner.sh /tmp/w16 2>&1 | tee f2fs16k.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f2fs16k-out
+          path: |
+            f2fs16k.log
+            /tmp/w16/guest.log
+
+  apfsjudges:
+    if: inputs.job == 'apfsjudges'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake g++ git libfuse3-dev fuse3 zlib1g-dev libbz2-dev libicu-dev pkg-config clang
+          sudo bash tools/install_judges.sh apfsprogs
+      - name: apfs-fuse and apfsread
+        run: |
+          git clone --recursive https://github.com/sgan81/apfs-fuse /tmp/apfs-fuse
+          cd /tmp/apfs-fuse && mkdir build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release && make -j2 2>&1 | tail -n 5
+          LIB=$(find /tmp/apfs-fuse/build -name 'libapfs*.a' | head -1); echo "lib=$LIB"; find /tmp/apfs-fuse/build -name '*.a'
+          g++ -O2 -I/tmp/apfs-fuse -o /tmp/apfsread $GITHUB_WORKSPACE/tools/apfsread.cpp -Wl,--start-group $(find /tmp/apfs-fuse/build -name "*.a") -Wl,--end-group -lz -lbz2 -lpthread -licuuc -licui18n 2>&1 | tail -n 5 || true
+          ls -l /tmp/apfsread
+      - name: Tests
+        run: |
+          set -o pipefail
+          sudo -E env "PATH=$PATH" RAWFS_APFSREAD=/tmp/apfsread RAWFS_APFSFUSE=/tmp/apfs-fuse/build/apfs-fuse RAWFS_REQUIRE_TOOLS=1 \
+            cargo test --test all apfs_fusion -- --nocapture --test-threads=1 2>&1 | grep -aE "^test |test result|panicked|RAWFS_APFS|apfs-fuse" | tee apfsjudges.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: apfsjudges-out, path: apfsjudges.log }
+
+  luksnew:
+    if: inputs.job == 'luksnew'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: A newer cryptsetup
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential autoconf automake libtool gettext pkg-config libjson-c-dev libssl-dev libpopt-dev uuid-dev libdevmapper-dev libargon2-dev libblkid-dev e2fsprogs xz-utils curl
+          grep -rl algif_aead /etc/modprobe.d /usr/lib/modprobe.d 2>/dev/null | while read f; do sudo sed -i '/algif_aead/d' $f; done
+          sudo modprobe -a dm_mod dm_crypt dm_integrity authenc algif_aead algif_skcipher 2>&1 || true
+          cd /tmp && curl -fsSL https://www.kernel.org/pub/linux/utils/cryptsetup/v2.8/cryptsetup-2.8.1.tar.xz -o c.tar.xz && tar xf c.tar.xz && cd cryptsetup-2.8.1
+          ./configure --prefix=/usr/local --disable-ssh-token --disable-asciidoc --disable-nls --with-crypto_backend=openssl >/dev/null && make -j2 >/dev/null && sudo make install >/dev/null && echo /usr/local/lib | sudo tee /etc/ld.so.conf.d/local.conf && sudo ldconfig
+          /usr/local/sbin/cryptsetup --version || /usr/local/bin/cryptsetup --version
+          truncate -s 16M /tmp/di.img
+          echo -n pass | sudo /usr/local/sbin/cryptsetup luksFormat --batch-mode --key-file - --type luks2 --cipher aes-xts-plain64 --key-size 512 --integrity hmac-sha256 --sector-size 512 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 /tmp/di.img 2>&1 | tail -n 5 || true
+      - name: Tests
+        run: |
+          sudo -E env "PATH=/usr/local/sbin:/usr/local/bin:$PATH" cargo test --test all luks_integrity -- --test-threads=1 --nocapture 2>&1 | grep -aE "^test |test result|panicked|skipping|luksFormat" | tee luksnew.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: luksnew-out, path: luksnew.log }
+
+  f2fsmore:
+    if: inputs.job == 'f2fsmore'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3 xz-utils util-linux
+          sudo bash tools/install_judges.sh f2fs 2>&1 | tail -n 2
+          sudo modprobe f2fs; sudo modprobe null_blk nr_devices=0 2>&1 || true
+          uname -r; lsmod | grep -E "f2fs|null_blk"
+      - name: Recover judge
+        run: |
+          set -o pipefail
+          export PATH=/usr/local/sbin:$PATH
+          RAWFS_F2FS_RECOVER_JUDGE=prepare cargo test --test all f2fs_recover_judge_prepare -- --nocapture 2>&1 | tail -n 4
+          sudo env PATH=$PATH bash tools/judge_f2fs_recover.sh 2>&1 | tee recover.log | tail -n 40
+      - name: Zoned judge
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          export PATH=/usr/local/sbin:$PATH
+          mkdir -p /tmp/fz
+          RAWFS_JUDGE_DIR=/tmp/fz cargo test --test all f2fs_zoned::zoned_judge_prepare -- --ignored 2>&1 | tail -n 4
+          sudo env PATH=$PATH bash tools/judge_f2fs_zoned.sh /tmp/fz 2>&1 | tee zoned.log | tail -n 40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: f2fsmore-out
+          path: |
+            recover.log
+            zoned.log

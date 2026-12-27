@@ -1,0 +1,9 @@
+/target
+/fixtures/*.img
+/fixtures/*.bin
+Cargo.lock
+Cargo.lock.bak
+*.png.tmp
+/.base-work/
+/fixtures/.stamp-*
+__pycache__/

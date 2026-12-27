@@ -1,0 +1,225 @@
+mkapfs with a second volume "Second", for tools/make_test_images_apfs_multi.sh.
+A change to mkapfs of https://github.com/linux-apfs/apfsprogs (made against
+b9c4cb4), under its license, GPL-2.0. Test data only; not part of RawFSManager.
+
+diff -ru a/mkapfs/btree.c b/mkapfs/btree.c
+--- a/mkapfs/btree.c	2026-12-24 23:19:05.843283476 +0000
++++ b/mkapfs/btree.c	2026-12-24 23:19:05.880801951 +0000
+@@ -162,44 +162,51 @@
+  * @bno:	block number to use
+  * @is_vol:	is this the object map for a volume?
+  */
+-static void make_omap_root(u64 bno, bool is_vol)
++static void make_omap_root(u64 bno, bool is_vol, u64 vol_omap_bno)
+ {
+ 	struct apfs_btree_node_phys *root = get_zeroed_block();
+ 	struct apfs_omap_key *key;
+ 	struct apfs_omap_val *val;
+ 	struct apfs_kvoff *kvoff;
+-	int toc_len, key_len, val_len, free_len;
++	int toc_len, key_len, val_len, free_len, nkeys, i;
+ 	int head_len = sizeof(*root);
+ 	int info_len = sizeof(struct apfs_btree_info);
+ 
+ 	root->btn_flags = cpu_to_le16(APFS_BTNODE_ROOT | APFS_BTNODE_LEAF |
+ 				      APFS_BTNODE_FIXED_KV_SIZE);
+ 
+-	/* The mkfs will need only one record on each omap */
+-	root->btn_nkeys = cpu_to_le32(1);
++	/* One record on a volume omap, one per volume on the container's */
++	nkeys = is_vol ? 1 : 2;
++	root->btn_nkeys = cpu_to_le32(nkeys);
+ 	toc_len = min_table_size(APFS_OBJECT_TYPE_OMAP);
+-	key_len = 1 * sizeof(*key);
+-	val_len = 1 * sizeof(*val);
++	key_len = nkeys * sizeof(*key);
++	val_len = nkeys * sizeof(*val);
+ 
+-	/* Location of the one record */
+-	key = (void *)root + head_len + toc_len;
+-	val = (void *)root + param->blocksize - info_len - val_len;
+-	kvoff = (void *)root + head_len;
+-	kvoff->k = 0;
+-	kvoff->v = cpu_to_le16(val_len);
+-
+-	/* Set the key and value for the one record */
+-	if (is_vol) {
+-		/* Map for the catalog root */
+-		key->ok_oid = cpu_to_le64(FIRST_VOL_CAT_ROOT_OID);
+-		val->ov_paddr = cpu_to_le64(FIRST_VOL_CAT_ROOT_BNO);
+-	} else {
+-		/* Map for the one volume superblock */
+-		key->ok_oid = cpu_to_le64(FIRST_VOL_OID);
+-		val->ov_paddr = cpu_to_le64(FIRST_VOL_BNO);
++	/* Records in key order; values grow down from the footer */
++	for (i = 0; i < nkeys; ++i) {
++		key = (void *)root + head_len + toc_len + i * sizeof(*key);
++		val = (void *)root + param->blocksize - info_len -
++		      (i + 1) * sizeof(*val);
++		kvoff = (struct apfs_kvoff *)((void *)root + head_len) + i;
++		kvoff->k = cpu_to_le16(i * sizeof(*key));
++		kvoff->v = cpu_to_le16((i + 1) * sizeof(*val));
++
++		if (is_vol) {
++			/* Map for the catalog root of this volume */
++			bool first = vol_omap_bno == FIRST_VOL_OMAP_BNO;
++
++			key->ok_oid = cpu_to_le64(first ? FIRST_VOL_CAT_ROOT_OID :
++						  SECOND_VOL_CAT_ROOT_OID);
++			/* The catalog root is two blocks after the omap */
++			val->ov_paddr = cpu_to_le64(vol_omap_bno + 2);
++		} else {
++			/* Map for each volume superblock */
++			key->ok_oid = cpu_to_le64(i ? SECOND_VOL_OID : FIRST_VOL_OID);
++			val->ov_paddr = cpu_to_le64(i ? SECOND_VOL_BNO : FIRST_VOL_BNO);
++		}
++		key->ok_xid = cpu_to_le64(MKFS_XID);
++		val->ov_size = cpu_to_le32(param->blocksize); /* Only size supported */
+ 	}
+-	key->ok_xid = cpu_to_le64(MKFS_XID);
+-	val->ov_size = cpu_to_le32(param->blocksize); /* Only size supported */
+ 
+ 	root->btn_table_space.off = 0;
+ 	root->btn_table_space.len = cpu_to_le16(toc_len);
+@@ -215,7 +222,7 @@
+ 	root->btn_val_free_list.off = cpu_to_le16(APFS_BTOFF_INVALID);
+ 	root->btn_val_free_list.len = 0;
+ 
+-	set_omap_info((void *)root + param->blocksize - info_len, 1);
++	set_omap_info((void *)root + param->blocksize - info_len, nkeys);
+ 	set_object_header(&root->btn_o, param->blocksize, bno,
+ 			  APFS_OBJECT_TYPE_BTREE | APFS_OBJ_PHYSICAL,
+ 			  APFS_OBJECT_TYPE_OMAP);
+@@ -238,11 +245,11 @@
+ 	omap->om_snapshot_tree_type = cpu_to_le32(APFS_OBJECT_TYPE_BTREE |
+ 						  APFS_OBJ_PHYSICAL);
+ 	if (is_vol) {
+-		omap->om_tree_oid = cpu_to_le64(FIRST_VOL_OMAP_ROOT_BNO);
+-		make_omap_root(FIRST_VOL_OMAP_ROOT_BNO, is_vol);
++		omap->om_tree_oid = cpu_to_le64(bno + 1);
++		make_omap_root(bno + 1, is_vol, bno);
+ 	} else {
+ 		omap->om_tree_oid = cpu_to_le64(MAIN_OMAP_ROOT_BNO);
+-		make_omap_root(MAIN_OMAP_ROOT_BNO, is_vol);
++		make_omap_root(MAIN_OMAP_ROOT_BNO, is_vol, 0);
+ 	}
+ 
+ 	set_object_header(&omap->om_o, param->blocksize, bno,
+diff -ru a/mkapfs/mkapfs.h b/mkapfs/mkapfs.h
+--- a/mkapfs/mkapfs.h	2026-12-24 23:19:05.843348602 +0000
++++ b/mkapfs/mkapfs.h	2026-12-24 23:19:05.879423838 +0000
+@@ -42,6 +42,8 @@
+ #define MAIN_FREE_QUEUE_OID	(IP_FREE_QUEUE_OID + 1)
+ #define TIER2_FREE_QUEUE_OID	(MAIN_FREE_QUEUE_OID + 1)
+ #define FUSION_WBC_OID		(TIER2_FREE_QUEUE_OID + 1)
++#define SECOND_VOL_OID		(FUSION_WBC_OID + 1)
++#define SECOND_VOL_CAT_ROOT_OID	(SECOND_VOL_OID + 1)
+ 
+ /**
+  * cpoint_desc_blocks - Calculate the number of checkpoint descriptor blocks
+@@ -152,8 +154,10 @@
+ #define FUSION_MT_BNO			(CPOINT_END + 8)
+ /* Just a single block for now (TODO) */
+ #define FUSION_WBC_FIRST_BNO		(CPOINT_END + 9)
++/* The six blocks of the second volume, laid out like those of the first */
++#define SECOND_VOL_BNO			(CPOINT_END + 10)
+ /* First ip bitmap comes last because the size is not hardcoded */
+-#define IP_BMAP_BASE			(CPOINT_END + 10)
++#define IP_BMAP_BASE			(CPOINT_END + 16)
+ 
+ extern __attribute__((noreturn)) void system_error(void);
+ extern __attribute__((noreturn)) void fatal(const char *message);
+diff -ru a/mkapfs/spaceman.c b/mkapfs/spaceman.c
+--- a/mkapfs/spaceman.c	2026-12-24 23:19:05.843375252 +0000
++++ b/mkapfs/spaceman.c	2026-12-24 23:19:05.881089982 +0000
+@@ -129,7 +129,7 @@
+ 		blocks += CPOINT_DESC_BLOCKS;	/* Checkpoint descriptor blocks */
+ 		blocks += CPOINT_DATA_BLOCKS;	/* Checkpoint data blocks */
+ 		blocks += 2;			/* Container object map and its root */
+-		blocks += 6;			/* Volume superblock and its trees */
++		blocks += 12;			/* Two volume superblocks and their trees */
+ 		blocks += sm_info.ip_bmap_blocks; /* Internal pool bitmap blocks */
+ 		if (fd_tier2 != -1)
+ 			blocks += 2; /* Fusion middle-tree and writeback cache */
+@@ -200,6 +200,7 @@
+ 	bmap_mark_as_used(bmap, MAIN_OMAP_BNO, 2);
+ 	/* Volume superblock and its trees */
+ 	bmap_mark_as_used(bmap, FIRST_VOL_BNO, 6);
++	bmap_mark_as_used(bmap, SECOND_VOL_BNO, 6);
+ 	/* Internal pool bitmap blocks */
+ 	bmap_mark_as_used(bmap, IP_BMAP_BASE, sm_info.ip_bmap_blocks);
+ 	/* Internal pool blocks */
+diff -ru a/mkapfs/super.c b/mkapfs/super.c
+--- a/mkapfs/super.c	2026-12-24 23:19:05.843396685 +0000
++++ b/mkapfs/super.c	2026-12-24 23:19:05.880211923 +0000
+@@ -141,7 +141,8 @@
+  * @bno: block number for the volume superblock
+  * @oid: object id for the volume superblock
+  */
+-static void make_volume(u64 bno, u64 oid)
++static void make_volume(u64 bno, u64 oid, u64 cat_oid, int index,
++			const char *label, char *uuid)
+ {
+ 	struct apfs_superblock *vsb = get_zeroed_block();
+ 
+@@ -163,7 +164,8 @@
+ 	/* We won't create any user inodes */
+ 	vsb->apfs_next_obj_id = cpu_to_le64(APFS_MIN_USER_INO_NUM);
+ 
+-	set_uuid(vsb->apfs_vol_uuid, param->vol_uuid);
++	set_uuid(vsb->apfs_vol_uuid, uuid);
++	vsb->apfs_fs_index = cpu_to_le32(index);
+ 	vsb->apfs_fs_flags = cpu_to_le64(APFS_FS_UNENCRYPTED);
+ 
+ 	assert(strlen(MKFS_ID_STRING) < sizeof(vsb->apfs_formatted_by.id));
+@@ -171,7 +173,7 @@
+ 	vsb->apfs_formatted_by.timestamp = cpu_to_le64(get_timestamp());
+ 	vsb->apfs_formatted_by.last_xid = cpu_to_le64(MKFS_XID);
+ 
+-	strcpy((char *)vsb->apfs_volname, param->label);
++	strcpy((char *)vsb->apfs_volname, label);
+ 	vsb->apfs_next_doc_id = cpu_to_le32(APFS_MIN_DOC_ID);
+ 
+ 	vsb->apfs_root_tree_type = cpu_to_le32(APFS_OBJ_VIRTUAL |
+@@ -181,18 +183,17 @@
+ 	vsb->apfs_snap_meta_tree_type = cpu_to_le32(APFS_OBJ_PHYSICAL |
+ 						    APFS_OBJECT_TYPE_BTREE);
+ 
+-	vsb->apfs_omap_oid = cpu_to_le64(FIRST_VOL_OMAP_BNO);
+-	make_omap_btree(FIRST_VOL_OMAP_BNO, true /* is_vol */);
+-	vsb->apfs_root_tree_oid = cpu_to_le64(FIRST_VOL_CAT_ROOT_OID);
+-	make_cat_root(FIRST_VOL_CAT_ROOT_BNO, FIRST_VOL_CAT_ROOT_OID);
++	vsb->apfs_omap_oid = cpu_to_le64(bno + 1);
++	make_omap_btree(bno + 1, true /* is_vol */);
++	vsb->apfs_root_tree_oid = cpu_to_le64(cat_oid);
++	make_cat_root(bno + 3, cat_oid);
+ 
+ 	/* The snapshot metadata and extent reference trees are empty */
+-	vsb->apfs_extentref_tree_oid = cpu_to_le64(FIRST_VOL_EXTREF_ROOT_BNO);
+-	make_empty_btree_root(FIRST_VOL_EXTREF_ROOT_BNO,
+-			      FIRST_VOL_EXTREF_ROOT_BNO,
++	vsb->apfs_extentref_tree_oid = cpu_to_le64(bno + 4);
++	make_empty_btree_root(bno + 4, bno + 4,
+ 			      APFS_OBJECT_TYPE_BLOCKREFTREE);
+-	vsb->apfs_snap_meta_tree_oid = cpu_to_le64(FIRST_VOL_SNAP_ROOT_BNO);
+-	make_empty_btree_root(FIRST_VOL_SNAP_ROOT_BNO, FIRST_VOL_SNAP_ROOT_BNO,
++	vsb->apfs_snap_meta_tree_oid = cpu_to_le64(bno + 5);
++	make_empty_btree_root(bno + 5, bno + 5,
+ 			      APFS_OBJECT_TYPE_SNAPMETATREE);
+ 
+ 	/* The root nodes of all four trees, plus the object map structure */
+@@ -430,7 +431,13 @@
+ 
+ 	sb_copy->nx_max_file_systems = cpu_to_le32(get_max_volumes(size));
+ 	sb_copy->nx_fs_oid[0] = cpu_to_le64(FIRST_VOL_OID);
+-	make_volume(FIRST_VOL_BNO, FIRST_VOL_OID);
++	make_volume(FIRST_VOL_BNO, FIRST_VOL_OID, FIRST_VOL_CAT_ROOT_OID, 0,
++		    param->label, param->vol_uuid);
++	if (get_max_volumes(size) < 2)
++		fatal("a second volume needs a container over 512 MiB");
++	sb_copy->nx_fs_oid[1] = cpu_to_le64(SECOND_VOL_OID);
++	make_volume(SECOND_VOL_BNO, SECOND_VOL_OID, SECOND_VOL_CAT_ROOT_OID, 1,
++		    "Second", "5ec0d000-1111-4222-8333-944455556666");
+ 
+ 	set_ephemeral_info(&sb_copy->nx_ephemeral_info[0]);
+ 
