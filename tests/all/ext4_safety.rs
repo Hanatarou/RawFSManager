@@ -278,7 +278,7 @@ fn each_format_is_named() {
     }
     // mkfs.ext4 -t picks the format of the image
     for kind in ["ext2", "ext3", "ext4"] {
-        let img = Image::new(kind, 32, &["-t", kind]);
+        let img = Image::new(&format!("named-{kind}"), 32, &["-t", kind]);
         let source = FileSource::open(img.path().to_str().unwrap()).expect("open");
         let opts = OpenOptions {
             allow_dirty: false,
