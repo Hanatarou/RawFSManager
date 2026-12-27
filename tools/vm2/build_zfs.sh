@@ -14,7 +14,7 @@ M="$D/x/usr/lib/modules/$KV"
 [ -d "$H" ] || { echo "no kernel headers in $D (setup.sh with gcc-14)" >&2; exit 1; }
 [ -f "$M/extra/zfs.ko" ] && [ -x /usr/local/sbin/zdb ] && exit 0
 apt-get install -y -q --no-install-recommends build-essential autoconf automake libtool gawk \
-  libssl-dev uuid-dev libblkid-dev zlib1g-dev libaio-dev libattr1-dev libelf-dev libtirpc-dev libudev-dev python3 >/dev/null
+  libssl-dev uuid-dev libblkid-dev zlib1g-dev libaio-dev libattr1-dev libelf-dev libdw1 libtirpc-dev libudev-dev python3 >/dev/null
 # The kernel was built by gcc 15; its headers mark some arrays with an
 # attribute gcc 14 does not take there, and the ZFS checks use -Werror. The
 # mark does not change the code.

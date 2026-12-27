@@ -43,6 +43,7 @@ done
 gcc -c -w stubs.c -o stubs.o -I"$W/inc"
 gcc -o fsck_ffs ./*.o
 echo "fsck_ffs: $W/fsck_ffs"
+[ -z "${BUILD_ONLY:-}" ] || exit 0
 cd "$ROOT"
 RAWFS_NBSD_FSCK="$W/fsck_ffs" RAWFS_SKIP_RESOURCES=1 RAWFS_REQUIRE_FIXTURES=1 RAWFS_REQUIRE_TOOLS=1 \
   cargo test --test all ufs_old42

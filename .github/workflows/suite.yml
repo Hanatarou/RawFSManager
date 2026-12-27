@@ -52,6 +52,8 @@ jobs:
           sudo -E env "PATH=/usr/local/sbin:$PATH" tools/suite.sh prepare
           sudo sh -c '{ find /usr/local -newer /tmp/mark ! -type d; find "$PWD/.base-work" ! -type d ! -path "*/vm2/q/*" ! -path "*/vm2/dl/*"; } | tar -cf /tmp/prepared.tar -T -'
           sudo chmod 644 /tmp/prepared.tar
+          # the steps above built as root; the next ones run as the runner user
+          sudo chown -R "$USER" target "$HOME/.cargo"
       - name: Compile the tests
         run: RAWFS_SKIP_RESOURCES=1 cargo test --no-run
 
