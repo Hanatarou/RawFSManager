@@ -131,7 +131,7 @@ section_pyaff4() {
     # CryptoPlus, imported for encrypted volumes only, is left as a stub
     $SUDO apt-get install -y --no-install-recommends python3-pip python3-yaml libsnappy-dev
     $SUDO pip install --break-system-packages --no-deps pyaff4
-    $SUDO pip install --break-system-packages future rdflib intervaltree lz4 python-snappy expiringdict \
+    $SUDO pip install --break-system-packages future rdflib intervaltree lz4 python-snappy expiringdict six cryptography \
         pynacl fastchunking blake3 passlib pycryptodome
     local s; s=$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
     $SUDO mkdir -p "$s/CryptoPlus/Cipher"

@@ -37,7 +37,7 @@ jobs:
             cryptsetup lvm2 mdadm qemu-system-x86 qemu-system-arm qemu-utils busybox-static cpio zstd xz-utils python3 python3-pexpect python3-pip attr \
             afflib-tools ewf-tools genromfs reiserfsprogs reiser4progs \
             cmake g++ git libfuse3-dev fuse3 zlib1g-dev libbz2-dev libicu-dev pkg-config clang gcc-14 libelf-dev
-          sudo pip install --break-system-packages pyaff4
+          bash tools/install_judges.sh pyaff4
           sudo apt-get install -y linux-modules-extra-$(uname -r) || true
       - name: Build
         if: steps.built.outputs.cache-hit != 'true'
@@ -93,7 +93,7 @@ jobs:
             cryptsetup lvm2 mdadm qemu-system-x86 qemu-system-arm qemu-utils busybox-static cpio zstd xz-utils python3 python3-pexpect python3-pip attr \
             afflib-tools ewf-tools genromfs reiserfsprogs reiser4progs \
             cmake g++ git libfuse3-dev fuse3 zlib1g-dev libbz2-dev libicu-dev pkg-config clang gcc-14 libelf-dev
-          sudo pip install --break-system-packages pyaff4
+          bash tools/install_judges.sh pyaff4
           sudo apt-get install -y linux-modules-extra-$(uname -r) || true
           sudo tar -xPf /tmp/prepared.tar
           sudo ldconfig
