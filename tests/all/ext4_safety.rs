@@ -23,7 +23,9 @@ impl Drop for Image {
 
 impl Image {
     pub fn new(name: &str, mib: u64, mkfs: &[&str]) -> Image {
-        let p = std::env::temp_dir().join(format!("rawfs-{name}-{}.img", std::process::id()));
+        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("rawfs-{name}-{seq}-{}.img", std::process::id()));
         let f = std::fs::File::create(&p).expect("create");
         f.set_len(mib << 20).expect("size");
         let ok = Command::new("mkfs.ext4")

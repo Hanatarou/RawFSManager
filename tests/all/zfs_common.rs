@@ -76,8 +76,10 @@ impl Drop for Scratch {
 
 impl Scratch {
     pub fn new(tag: &str, names: &[&str], pool: &str) -> Option<Scratch> {
+        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let src = fixture(names)?;
-        let dir = std::env::temp_dir().join(format!("rawfs-zfs-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rawfs-zfs-{tag}-{seq}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut members = Vec::new();

@@ -1102,7 +1102,9 @@ fn members_of_another_array_are_refused() {
 // ----------------------------------------------------------------- probing
 
 fn temp(tag: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("rawfs-md-{tag}-{}", std::process::id()))
+    static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("rawfs-md-{tag}-{seq}-{}", std::process::id()))
 }
 
 #[test]

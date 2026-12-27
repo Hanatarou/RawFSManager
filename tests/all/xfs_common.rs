@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rawfscore::disk::FileSource;
 use rawfscore::fs_xfs::XfsFs;
@@ -44,7 +44,9 @@ impl Img {
     /// A new image of `mib` MiB made by mkfs.xfs with `args`; None (and a
     /// message) when mkfs.xfs is not there.
     pub fn new(name: &str, mib: u64, args: &[&str]) -> Option<Img> {
-        let p = std::env::temp_dir().join(format!("rawfs-x-{name}-{}.img", std::process::id()));
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("rawfs-x-{name}-{seq}-{}.img", std::process::id()));
         let f = std::fs::File::create(&p).expect("create");
         f.set_len(mib << 20).expect("size");
         let img = Img(p);

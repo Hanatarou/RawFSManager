@@ -58,7 +58,10 @@ pub fn scan(u: &dyn Undelete) -> Scan {
 
 /// What `undelete_write` makes of `c`.
 pub fn recover(u: &dyn Undelete, c: &Candidate) -> Vec<u8> {
-    let path = std::env::temp_dir().join(format!("rawfs-undel-{}-{}.out", std::process::id(), c.id));
+    // Tests run side by side and their images number the files alike: the id alone repeats.
+    static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("rawfs-undel-{}-{seq}-{}.out", std::process::id(), c.id));
     let mut f = std::fs::File::create(&path).expect("create");
     u.undelete_write(c, &mut f, &|| false, &mut |_| {}).expect("write");
     drop(f);

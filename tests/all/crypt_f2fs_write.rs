@@ -11,9 +11,11 @@ use rawfscore::fs_engine::{self, Engine};
 use std::path::PathBuf;
 
 fn copy(img: &str) -> Option<PathBuf> {
+    static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let p = fixture(img)?;
     let tmp = std::env::temp_dir().join(format!(
-        "rawfs-cwf-{}-{}",
+        "rawfs-cwf-{}-{seq}-{}",
         std::process::id(),
         p.file_name()?.to_str()?
     ));

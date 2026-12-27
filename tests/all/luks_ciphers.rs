@@ -88,7 +88,9 @@ fn luks_serpent_twofish_known_answers() {
 // ----------------------------------------------------- cryptsetup containers
 
 fn scratch(name: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("rawfs-lukscipher-{name}-{}", std::process::id()));
+    static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let p = std::env::temp_dir().join(format!("rawfs-lukscipher-{name}-{seq}-{}", std::process::id()));
     let _ = std::fs::remove_file(&p);
     p
 }
