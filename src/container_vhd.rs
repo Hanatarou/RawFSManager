@@ -969,10 +969,15 @@ mod interop {
     fn fixture(name: &str) -> Option<PathBuf> {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures");
         let p = dir.join("container-vhd").join(name);
+        // The tests run side by side: only one of them unpacks, and the others
+        // wait for it instead of reading an image that is half written.
+        static UNPACK: Mutex<()> = Mutex::new(());
+        let lock = UNPACK.lock().unwrap_or_else(|e| e.into_inner());
         if !p.exists() {
             let tar = dir.join("container-vhd").join("container-vhd.tar.xz");
             let _ = Command::new("tar").arg("-xJf").arg(tar).arg("-C").arg(&dir).status();
         }
+        drop(lock);
         p.exists().then_some(p)
     }
 
