@@ -84,9 +84,13 @@ rename_judge() { mkdir -p "$W/ren" && RAWFS_KEEP_DIR="$W/ren" t rename_ && in_vm
 # Three tests need the kernel's device-mapper and its ciphers. Where this kernel
 # lacks them they run inside the test machine instead.
 DM_TESTS="luks_serpent_twofish_ripemd luks_integrity_matches cmac_matches_the_kernel"
-dm_here() { modprobe dm_crypt 2>/dev/null; dmsetup targets 2>/dev/null | grep -q '^crypt '; }
+# The AEAD ciphers also need algif_aead, which some distributions keep the host
+# from loading; the test machine has its own kernel and loads it.
+aead_here() { python3 -c 'import socket; socket.socket(38, socket.SOCK_SEQPACKET).bind(("aead", "gcm(aes)"))' 2>/dev/null; }
+dm_here() { modprobe dm_crypt 2>/dev/null; dmsetup targets 2>/dev/null | grep -q '^crypt ' && aead_here; }
 dm_judge() {
   cargo test --no-run || return 1
+  [ -x "$RAWFS_WORK/vm2/vmq.sh" ] || vm_up || return 1
   local bin lib job="$W/dm.job.sh"
   bin=$(cargo test --no-run --test all --message-format=json 2>/dev/null |
     sed -n 's/.*"executable":"\([^"]*\/all-[^"]*\)".*/\1/p' | tail -1)
@@ -96,10 +100,10 @@ dm_judge() {
   # the images go to memory: cryptsetup's direct I/O fails on the shared folder
   cat > "$job" <<EOS
 #!/bin/sh
-for m in algif_skcipher algif_hash algif_aead serpent_generic twofish_generic rmd160 xts cbc essiv hmac gcm ccm ctr seqiv echainiv cmac dm_crypt dm_integrity; do modprobe \$m 2>/dev/null; done
+for m in algif_skcipher algif_hash algif_aead serpent_generic twofish_generic rmd160 xts cbc essiv hmac gcm ccm ctr seqiv echainiv cmac authenc authencesn chacha chacha_generic chacha20poly1305 dm_crypt dm_integrity; do modprobe -i \$m 2>/dev/null; done
 cd $ROOT
 mkdir -p /tmp/dmtmp; mountpoint -q /tmp/dmtmp || mount -t tmpfs -o size=1g none /tmp/dmtmp
-export TMPDIR=/tmp/dmtmp RAWFS_REQUIRE_TOOLS=1 RAWFS_REQUIRE_FIXTURES=1 RAWFS_SKIP_RESOURCES=1 PATH=/usr/local/sbin:\$PATH
+export TMPDIR=/tmp/dmtmp DM_DISABLE_UDEV=1 RAWFS_REQUIRE_TOOLS=1 RAWFS_REQUIRE_FIXTURES=1 RAWFS_SKIP_RESOURCES=1 PATH=/usr/local/sbin:\$PATH
 $lib cmac_matches_the_kernel --test-threads=1 --nocapture || exit 1
 exec $bin $DM_TESTS --test-threads=1 --nocapture
 EOS
@@ -110,14 +114,17 @@ lane_program() {
   step ufs-checker tests ufs42
   local name=program
   [ -z "${PROGRAM_ARGS:-}" ] || name="program-$(cksum <<< "$PROGRAM_ARGS" | cut -d' ' -f1)"
-  local skip=""
-  if [ -z "${PROGRAM_ARGS:-}" ] && ! dm_here; then
-    for n in $DM_TESTS; do skip+=" --skip $n"; done
-    skip="--$skip"
-  fi
+  # the whole run, or a run given as what to leave out, includes the dm tests
+  local args=${PROGRAM_ARGS:-} dm=0
+  case $args in ''|'-- --skip '*)
+    if ! dm_here; then
+      dm=1; args=${args:---}
+      for n in $DM_TESTS; do args+=" --skip $n"; done
+    fi;;
+  esac
   # shellcheck disable=SC2086
-  RAWFS_NBSD_FSCK="$UFS42_JUDGE/fsck_ffs" step "$name" tests cargo test ${PROGRAM_ARGS:-$skip}
-  [ -z "$skip" ] || step program-dm strict dm_judge
+  RAWFS_NBSD_FSCK="$UFS42_JUDGE/fsck_ffs" step "$name" tests cargo test $args
+  [ $dm = 0 ] || step program-dm strict dm_judge
 }
 lane_host() {
   step btrfs-squota strict "$T/judge_btrfs_squota.sh"

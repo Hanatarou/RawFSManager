@@ -43,7 +43,7 @@ jobs:
         if: steps.built.outputs.cache-hit != 'true'
         run: |
           touch /tmp/mark
-          sudo bash tools/install_judges.sh btrfs xfs f2fs makefs apfsprogs
+          sudo bash tools/install_judges.sh btrfs xfs f2fs makefs apfsprogs cryptsetup
           git clone -q --recursive https://github.com/sgan81/apfs-fuse /tmp/apfs-fuse
           cmake -S /tmp/apfs-fuse -B /tmp/apfs-fuse/build -DCMAKE_BUILD_TYPE=Release
           make -C /tmp/apfs-fuse/build -j4

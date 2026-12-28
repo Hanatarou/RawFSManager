@@ -113,6 +113,6 @@ pub use app::{App, LogKind};
 pub const APP_NAME: &str = "Raw FS Manager";
 
 /// Current application version. The program is not released yet, so every
-/// build is 1.0.0.0 (four numbers, like the version resource of the exe);
+/// build is 1.0.1.0 (four numbers, like the version resource of the exe);
 /// only the letter of the source zip advances between revisions.
-pub const APP_VERSION: &str = "1.0.0.0";
+pub const APP_VERSION: &str = "1.0.1.0";

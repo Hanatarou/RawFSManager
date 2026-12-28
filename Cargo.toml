@@ -1,6 +1,6 @@
 [package]
 name = "rawfsmanager"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 description = "Raw FS Manager - read and write Linux, BSD and Apple file systems (ext2/3/4, btrfs, XFS, F2FS, HFS+, HFS, UFS, APFS, ZFS, LUKS) from Windows, with no drivers and no drive letter."
 license = "MIT"

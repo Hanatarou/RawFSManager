@@ -134,8 +134,13 @@ pub fn open_image(path: &Path, rw: bool) -> Box<dyn DiskSource> {
 /// Runs `cryptsetup` with `args`, the passphrase on its input; whether it
 /// succeeded and what it printed (output and errors together).
 pub fn cryptsetup(args: &[&str], pass: &[u8]) -> (bool, Vec<u8>) {
+    cryptsetup_at("cryptsetup", args, pass)
+}
+
+/// [`cryptsetup`] with the program at `program`.
+pub fn cryptsetup_at(program: &str, args: &[&str], pass: &[u8]) -> (bool, Vec<u8>) {
     use std::io::Write;
-    let mut c = Command::new("cryptsetup")
+    let mut c = Command::new(program)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

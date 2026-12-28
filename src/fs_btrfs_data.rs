@@ -78,8 +78,7 @@ pub fn decompress(method: u8, input: &[u8], len: usize, sector: usize) -> Result
         return Err(damaged());
     }
     let mut out = match method {
-        1 => miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(input, len)
-            .map_err(|_| damaged())?,
+        1 => zlib(input, len)?,
         2 => lzo(input, len, sector)?,
         3 => {
             let mut dec = ruzstd::decoding::StreamingDecoder::new(input).map_err(|_| damaged())?;
@@ -106,6 +105,18 @@ pub fn decompress(method: u8, input: &[u8], len: usize, sector: usize) -> Result
     Ok(out)
 }
 
+/// Like the kernel, keeps the first `len` bytes and ignores what follows:
+/// Linux 7.0 compresses the whole block of a short inline file, so the stream
+/// expands to more than the file holds.
+fn zlib(input: &[u8], len: usize) -> Result<Vec<u8>> {
+    use miniz_oxide::inflate::{decompress_to_vec_zlib_with_limit, TINFLStatus};
+    match decompress_to_vec_zlib_with_limit(input, len) {
+        Ok(out) => Ok(out),
+        Err(e) if e.status == TINFLStatus::HasMoreOutput && e.output.len() == len => Ok(e.output),
+        Err(_) => Err(damaged()),
+    }
+}
+
 /// btrfs frames LZO as: total length, then one segment per sector of input,
 /// each with its length; a length never crosses a sector boundary.
 fn lzo(input: &[u8], len: usize, sector: usize) -> Result<Vec<u8>> {
@@ -129,4 +140,21 @@ fn lzo(input: &[u8], len: usize, sector: usize) -> Result<Vec<u8>> {
         at += n;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zlib_stream_longer_than_the_file_is_cut() {
+        let mut block = b"hello".to_vec();
+        block.resize(4096, 0);
+        let packed = miniz_oxide::deflate::compress_to_vec_zlib(&block, 3);
+        for len in [1, 5, 1500, 4096] {
+            assert_eq!(decompress(1, &packed, len, 4096).unwrap(), block[..len]);
+        }
+        assert!(decompress(1, &packed[..packed.len() / 2], 4096, 4096).is_err());
+        assert!(decompress(1, b"not zlib", 5, 4096).is_err());
+    }
 }

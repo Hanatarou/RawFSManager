@@ -4,7 +4,7 @@
 //! embeds instead of the text (on every target, tests included).
 //!
 //! On Windows it also embeds the resources of the executable — the icon, the version
-//! information (1.0.0.0) and the application manifest — compiled from `app.rc` by the
+//! information (1.0.1.0) and the application manifest — compiled from `app.rc` by the
 //! `embed-resource` crate: `rc.exe` (Visual Studio or the Windows SDK) on MSVC, `windres` on GNU.
 //!
 //! The manifest (`app.manifest`) says `asInvoker`: the window opens without elevation, and only

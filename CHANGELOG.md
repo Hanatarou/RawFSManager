@@ -4,6 +4,12 @@ All notable changes to Raw FS Manager are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.1.0]
+
+### Fixed
+- btrfs: small zlib-compressed files written by Linux 7.0 can be read again
+  (they failed with "compressed data cannot be decompressed").
+
 ## [1.0.0.0] - Initial release
 
 First version. Raw FS Manager is a small native Windows program (one `.exe`,

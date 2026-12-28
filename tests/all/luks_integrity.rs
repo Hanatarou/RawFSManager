@@ -5,11 +5,15 @@
 //! through the mapping, and a flipped bit in the image is an error for the
 //! engine, never plaintext.
 
-use crate::tools::{cryptsetup, open_image as src};
+use crate::tools::{cryptsetup_at, open_image as src};
 
-fn crypt(args: &[&str]) -> (bool, Vec<u8>) {
-    cryptsetup(args, PASS)
+fn crypt(program: &str, args: &[&str]) -> (bool, Vec<u8>) {
+    cryptsetup_at(program, args, PASS)
 }
+
+/// No released cryptsetup knows the key size of cmac(aes); this is the one
+/// `tools/install_judges.sh cryptsetup` builds.
+const CRYPTSETUP_GIT: &str = "/usr/local/libexec/rawfs/cryptsetup";
 use crate::tools::{have, pattern};
 use rawfscore::disk::DiskSource;
 use rawfscore::fs_luks::Header;
@@ -58,7 +62,7 @@ const CASES: &[Case] = &[
     },
     Case {
         name: "xts-cmac-aes",
-        args: &["--type", "luks2", "--cipher", "aes-xts-plain64", "--key-size", "640", "--integrity", "cmac(aes)", "--sector-size", "512", "--pbkdf", "pbkdf2", "--pbkdf-force-iterations", "1000"],
+        args: &["--type", "luks2", "--cipher", "aes-xts-plain64", "--key-size", "512", "--integrity", "cmac-aes", "--sector-size", "512", "--pbkdf", "pbkdf2", "--pbkdf-force-iterations", "1000"],
     },
     Case {
         name: "xts-random-hmac-sha256",
@@ -92,35 +96,24 @@ fn luks_integrity_matches_the_kernel() {
         return;
     }
     for c in CASES {
+        let program = if c.name == "xts-cmac-aes" { CRYPTSETUP_GIT } else { "cryptsetup" };
+        if !have(program) {
+            continue;
+        }
         let img = scratch(c.name);
         std::fs::File::create(&img).unwrap().set_len(64 << 20).unwrap();
         let mut a = vec!["luksFormat", "--batch-mode", "--key-file", "-"];
         a.extend_from_slice(c.args);
         a.push(img.to_str().unwrap());
-        let (ok, out) = crypt(&a);
-        if !ok {
-            // cryptsetup's LUKS2 only formats hmac(*), poly1305 and aead; cmac(aes) is
-            // not something any cryptsetup can make, so that case is a tool limit
-            // and some host kernels (the CI runners') have no aes-gcm for dm-integrity
-            let tool_limit = String::from_utf8_lossy(&out).contains("No known integrity specification")
-                || (c.name == "gcm-random" && String::from_utf8_lossy(&out).contains("is not available"));
-            assert!(
-                tool_limit || !crate::strict::required("RAWFS_REQUIRE_TOOLS"),
-                "{}: luksFormat: {}",
-                c.name,
-                String::from_utf8_lossy(&out)
-            );
-            eprintln!("skipping {}: {}", c.name, String::from_utf8_lossy(&out).trim());
-            let _ = std::fs::remove_file(&img);
-            continue;
-        }
+        let (ok, out) = crypt(program, &a);
+        assert!(ok, "{}: luksFormat: {}", c.name, String::from_utf8_lossy(&out));
         let map = format!("rawfs-int-{}-{}", c.name, std::process::id());
         let dev = format!("/dev/mapper/{map}");
-        let (ok, out) = crypt(&["open", "--key-file", "-", img.to_str().unwrap(), &map]);
+        let (ok, out) = crypt(program, &["open", "--key-file", "-", img.to_str().unwrap(), &map]);
         assert!(ok, "{}: open: {}", c.name, String::from_utf8_lossy(&out));
         let plain = pattern(1 << 20, 3);
         dev_write(&dev, 0, &plain);
-        let (ok, _) = crypt(&["close", &map]);
+        let (ok, _) = crypt(program, &["close", &map]);
         assert!(ok);
 
         let hd = Header::read(&*src(&img, false), 0).unwrap();
@@ -134,12 +127,12 @@ fn luks_integrity_matches_the_kernel() {
         assert_eq!(s.write_at(100_001, &new).unwrap(), new.len());
         s.flush().unwrap();
         drop(s);
-        let (ok, out) = crypt(&["open", "--key-file", "-", img.to_str().unwrap(), &map]);
+        let (ok, out) = crypt(program, &["open", "--key-file", "-", img.to_str().unwrap(), &map]);
         assert!(ok, "{}: reopen: {}", c.name, String::from_utf8_lossy(&out));
         let mut expect = plain.clone();
         expect[100_001..100_001 + new.len()].copy_from_slice(&new);
         let back = dev_read(&dev, 0, 1 << 20);
-        let (ok, _) = crypt(&["close", &map]);
+        let (ok, _) = crypt(program, &["close", &map]);
         assert!(ok);
         assert!(back == expect, "{}: the kernel's read differs from the engine's write", c.name);
 

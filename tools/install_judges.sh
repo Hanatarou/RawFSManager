@@ -149,3 +149,18 @@ section_vdo() {
     (cd "$d" && git checkout -q cfe0eeb14e28e4f90b45d57d4cd8355dfa33c30f && make -j"$JOBS" && $SUDO make install)
     command -v vdoformat
 }
+
+section_cryptsetup() {
+    # cryptsetup of git: no release yet (2.8.9 included) can format or open a
+    # LUKS2 volume with cmac(aes) integrity. Test: luks_integrity, which uses it
+    # for that case only; the distribution's cryptsetup stays in the PATH.
+    $SUDO apt-get install -y --no-install-recommends build-essential git autoconf automake libtool gettext \
+        autopoint pkg-config libdevmapper-dev libssl-dev libpopt-dev libjson-c-dev uuid-dev libblkid-dev
+    local d="$WORK/cryptsetup"; rm -rf "$d"
+    git clone -q https://gitlab.com/cryptsetup/cryptsetup.git "$d"
+    (cd "$d" && git checkout -q 5884d43fca874a64d1fbab3e951ee30433d07133 && ./autogen.sh && \
+        ./configure --disable-shared --enable-static --disable-asciidoc --disable-ssh-token \
+            --disable-external-tokens --disable-nls && make -j"$JOBS" cryptsetup && \
+        $SUDO install -D -m 755 cryptsetup "$PREFIX/libexec/rawfs/cryptsetup")
+    "$PREFIX/libexec/rawfs/cryptsetup" --version
+}
