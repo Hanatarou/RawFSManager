@@ -69,7 +69,10 @@ jobs:
           - { name: "program, power cuts", lane: program, args: "--test all -- power_cut::" }
           - { name: "program, robustness and ext4 journal", lane: program, args: "--test all -- robust:: ext4_journal::" }
           - { name: "program, btrfs", lane: program, args: "--test all -- btrfs_multi:: btrfs_safety:: btrfs_roundtrip:: btrfs_meta:: btrfs_read::" }
-          - { name: "program, everything else", lane: program, args: "-- --skip power_cut:: --skip robust:: --skip ext4_journal:: --skip btrfs_multi:: --skip btrfs_safety:: --skip btrfs_roundtrip:: --skip btrfs_meta:: --skip btrfs_read::" }
+          # "zfs, xfs, dmg" and "everything else" split what the three above leave,
+          # by the time the tests take: one names the tests, the other skips them.
+          - { name: "program, zfs, xfs, dmg", lane: program, args: "-- zfs_ xfs_ container_dmg:: --skip power_cut:: --skip robust:: --skip ext4_journal:: --skip btrfs_multi:: --skip btrfs_safety:: --skip btrfs_roundtrip:: --skip btrfs_meta:: --skip btrfs_read::" }
+          - { name: "program, everything else", lane: program, args: "-- --skip power_cut:: --skip robust:: --skip ext4_journal:: --skip btrfs_multi:: --skip btrfs_safety:: --skip btrfs_roundtrip:: --skip btrfs_meta:: --skip btrfs_read:: --skip zfs_ --skip xfs_ --skip container_dmg::" }
           - { name: host, lane: host, args: "" }
           - { name: vm-f2fs, lane: vm-f2fs, args: "" }
           - { name: vm-xfs, lane: vm-xfs, args: "" }

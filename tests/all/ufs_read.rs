@@ -167,6 +167,7 @@ fn ufs_read_ufs1_4k_blocks() {
 fn ufs_read_makefs_both_endians() {
     let Some(m) = manifest("mk") else {
         eprintln!("skipping: no makefs manifest");
+        crate::strict::missing("ufs/mk manifest");
         return;
     };
     for name in ["mk1le", "mk1be", "mk2le", "mk2be"] {
@@ -278,6 +279,7 @@ fn ufs_netbsd_makefs_images() {
             .output();
         if !o.is_ok_and(|o| o.status.success()) {
             eprintln!("skipping: makefs unavailable");
+            crate::strict::missing_tool("makefs");
             return;
         }
         assert_clean(img.path(), "netbsd makefs");

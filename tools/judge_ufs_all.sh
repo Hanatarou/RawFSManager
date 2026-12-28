@@ -26,8 +26,9 @@
 #        fsck_ffs, kernel mount ro and rw (log replay), fsck again.
 #   5. rename_engines::ufs_rename_over: the Linux kernel mounts the images
 #        (tools/judge_rename.sh).
-#   6. cargo test --test all ufs with UFS_JUDGE_RESULTS set and --nocapture: no
-#        "skipping" line may appear.
+# Steps 3 to 5 run side by side (each has its own folder and virtual machine).
+# The rest of the UFS tests run in the suite's "program" lane, where a test
+# that cannot run fails.
 # Usage: tools/judge_ufs_all.sh [WORKDIR]   (default /tmp/ufs-judge-all)
 # Where the tools and virtual machines kept outside the project live.
 RAWFS_TOOLS="$(cd "$(dirname "$0")/../tools" && pwd)"
@@ -44,7 +45,7 @@ export RAWFS_NBSD_FSCK="$N42/fsck_ffs"
 [ -f $RAWFS_WORK/nbsdvm/live.img ] || "$HERE/nbsd_prep_live.sh" || exit 1
 cd "$ROOT"
 FAIL=0
-step() { echo; echo "######## $*"; }
+step() { echo; echo "######## [$(date +%T)] $*"; }
 run() { "$@" || { echo "STEP FAILED: $*"; FAIL=1; }; }
 
 step "1. ufs family with RAWFS_NBSD_FSCK=$RAWFS_NBSD_FSCK RAWFS_REQUIRE_TOOLS=1"
@@ -53,28 +54,41 @@ step "1. ufs family with RAWFS_NBSD_FSCK=$RAWFS_NBSD_FSCK RAWFS_REQUIRE_TOOLS=1"
 step "2. FreeBSD + Linux + NetBSD(big-endian) judges, then ufs_judge_results"
 run env UFS_JUDGE_WORK="$W/main" "$HERE/judge_ufs.sh"
 
-step "3. FreeBSD kernel/fsck: gjournal, NFSv4 ACLs, snapshot"
-for s in gjournal nfs4 snap; do run "$HERE/judge_ufs_$s.sh" "$W/$s"; done
-
-step "4. NetBSD kernel/fsck: WAPBL volume written by the engine"
-rm -rf "$W/wapbl"; mkdir -p "$W/wapbl"
-run env UFS_JUDGE_DIR="$W/wapbl" cargo test --test all ufs_wapbl::
-run "$HERE/nbsd_judge.sh" "$W/wapbl/wapbl-written.img.gz"
-
-step "5. Linux kernel: rename_over on UFS"
-rm -rf "$W/rename"; mkdir -p "$W/rename"
-run env RAWFS_KEEP_DIR="$W/rename" cargo test --test all ufs_rename_over
-cat > "$W/rename.sh" <<EOS
+# One function per step; they share nothing but the built test program, so they
+# run side by side. Each one's output is kept apart and printed in order.
+freebsd_extras() {
+    step "3. FreeBSD kernel/fsck: gjournal, NFSv4 ACLs, snapshot"
+    for s in gjournal nfs4 snap; do run "$HERE/judge_ufs_$s.sh" "$W/$s"; done
+    step "3. done"
+    return $FAIL
+}
+netbsd_wapbl() {
+    step "4. NetBSD kernel/fsck: WAPBL volume written by the engine"
+    rm -rf "$W/wapbl"; mkdir -p "$W/wapbl"
+    run env UFS_JUDGE_DIR="$W/wapbl" cargo test --test all ufs_wapbl::
+    run "$HERE/nbsd_judge.sh" "$W/wapbl/wapbl-written.img.gz"
+    step "4. done"
+    return $FAIL
+}
+linux_rename() {
+    step "5. Linux kernel: rename_over on UFS"
+    rm -rf "$W/rename"; mkdir -p "$W/rename"
+    run env RAWFS_KEEP_DIR="$W/rename" cargo test --test all ufs_rename_over
+    cat > "$W/rename.sh" <<EOS
 modprobe -S \$(uname -r) ufs || modprobe ufs
 exec bash $HERE/judge_rename.sh $W/rename
 EOS
-chmod +x "$W/rename.sh"
-"$HERE/linux_vm_job.sh" "$W/rename.sh" | tee "$W/rename.log"
-grep -q 'kernel mount OK' "$W/rename.log" && ! grep -q 'DIFFERENT\|FAILED' "$W/rename.log" || { echo "STEP FAILED: rename judge"; FAIL=1; }
+    chmod +x "$W/rename.sh"
+    "$HERE/linux_vm_job.sh" "$W/rename.sh" | tee "$W/rename.log"
+    grep -q 'kernel mount OK' "$W/rename.log" && ! grep -q 'DIFFERENT\|FAILED' "$W/rename.log" || { echo "STEP FAILED: rename judge"; FAIL=1; }
+    step "5. done"
+    return $FAIL
+}
+parts="freebsd_extras netbsd_wapbl linux_rename"
+pids=()
+for p in $parts; do "$p" > "$W/$p.out" 2>&1 & pids+=($!); done
+i=0
+for p in $parts; do wait "${pids[$i]}" || FAIL=1; cat "$W/$p.out"; i=$((i + 1)); done
 
-step "6. ufs family with UFS_JUDGE_RESULTS (no test may skip)"
-UFS_JUDGE_RESULTS="$W/main" cargo test --test all ufs -- --test-threads=2 --nocapture > "$W/final.log" 2>&1 || { echo "STEP FAILED: final run"; FAIL=1; }
-grep -E "^test result|skipping" "$W/final.log"
-if grep -q "skipping" "$W/final.log"; then echo "STEP FAILED: a test skipped"; FAIL=1; fi
 echo; echo "judge_ufs_all: $([ $FAIL = 0 ] && echo PASS || echo FAIL)"
 exit $FAIL

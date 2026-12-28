@@ -27,6 +27,7 @@ SKIP_TESTS=0; SKIP_LINUX=0; SKIP_BE=0; SKIP_FBSD=0; TESTS_FAILED=0
 for a in "$@"; do
   case $a in --skip-tests) SKIP_TESTS=1;; --skip-linux) SKIP_LINUX=1;; --skip-be) SKIP_BE=1;; --skip-fbsd) SKIP_FBSD=1;; esac
 done
+echo "######## [$(date +%T)] judge_ufs: writing the images"
 if [ $SKIP_TESTS = 0 ]; then
   rm -rf "$W"; mkdir -p "$W/job/imgs"
   ( cd "$ROOT" && UFS_JUDGE_DIR="$W/job/imgs" RAWFS_SKIP_RESOURCES=1 CARGO_BUILD_JOBS=1 \
@@ -119,6 +120,7 @@ done
 echo "RESULT pass=$pass fail=$fail"
 EOS
 RC=$TESTS_FAILED
+echo "######## [$(date +%T)] judge_ufs: FreeBSD VM"
 if [ $SKIP_FBSD = 0 ]; then
 rm -rf "$W/job/res" "$W/job/ref"; mkdir -p "$W/job/ref"
 tar -xJf "$ROOT/fixtures/ufs/ufs-images.tar.xz" -C "$W/job/ref" --strip-components=1 ufs/mk2le.img.gz
@@ -128,6 +130,7 @@ grep -q '^RESULT pass=[1-9][0-9]* fail=0$' "$W/job/res/log.txt" || { echo "FreeB
 
 fi
 
+echo "######## [$(date +%T)] judge_ufs: Linux VM"
 if [ $SKIP_LINUX = 0 ]; then
   mkdir -p "$W/linux"
   cat > "$W/linux/run.sh" <<EOS
@@ -157,9 +160,11 @@ EOS
   grep -q '^LINUX RESULT pass=[0-9]* fail=0 skipped=[0-9]*$' "$W/linux/vm.log" || { echo "Linux judge: FAILURES"; RC=1; }
 fi
 
+echo "######## [$(date +%T)] judge_ufs: NetBSD VM"
 # big-endian images: NetBSD VM (FreeBSD cannot), manifests and kernel writes into job/res
 [ $SKIP_BE = 1 ] || "$HERE/judge_ufs_be.sh" "$W" || RC=1
 
+echo "######## [$(date +%T)] judge_ufs: comparing the results"
 ( cd "$ROOT" && UFS_JUDGE_RESULTS="$W" RAWFS_SKIP_RESOURCES=1 CARGO_BUILD_JOBS=1 \
     cargo test --test all ufs_judge_results -- --nocapture 2>&1 | tail -15; exit ${PIPESTATUS[0]} ) || RC=1
 exit $RC
