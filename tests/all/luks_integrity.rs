@@ -101,7 +101,9 @@ fn luks_integrity_matches_the_kernel() {
         if !ok {
             // cryptsetup's LUKS2 only formats hmac(*), poly1305 and aead; cmac(aes) is
             // not something any cryptsetup can make, so that case is a tool limit
-            let tool_limit = String::from_utf8_lossy(&out).contains("No known integrity specification");
+            // and some host kernels (the CI runners') have no aes-gcm for dm-integrity
+            let tool_limit = String::from_utf8_lossy(&out).contains("No known integrity specification")
+                || (c.name == "gcm-random" && String::from_utf8_lossy(&out).contains("is not available"));
             assert!(
                 tool_limit || !crate::strict::required("RAWFS_REQUIRE_TOOLS"),
                 "{}: luksFormat: {}",
