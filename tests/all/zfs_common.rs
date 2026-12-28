@@ -166,13 +166,34 @@ pub fn zdb_check(dir: &Path, pool: &str) -> Option<(bool, String)> {
     })
 }
 
+/// zdb without its shutdown. A check is over in a fraction of a second, but
+/// before leaving, zdb spends seconds freeing its cache (`kernel_fini`), which
+/// the end of the process does anyway. A preloaded library makes that step do
+/// nothing; the report and the exit status stay what they were. Without a C
+/// compiler zdb runs as it is.
+pub fn zdb() -> Command {
+    static SKIP: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    let mut cmd = Command::new("zdb");
+    let lib = SKIP.get_or_init(|| {
+        let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("zdb-nofini-{}", std::process::id()));
+        let (src, lib) = (base.with_extension("c"), base.with_extension("so"));
+        std::fs::write(&src, "void kernel_fini(void) {}\n").ok()?;
+        let ok = Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&lib).arg(&src).status().ok()?.success();
+        ok.then_some(lib)
+    });
+    if let Some(lib) = lib {
+        cmd.env("LD_PRELOAD", lib);
+    }
+    cmd
+}
+
 /// Runs `zdb -e -p DIR ARGS`, killed when it does not end within `secs`
 /// (a zdb that aborts can hang in its own crash handler). None: it could not
 /// be started or had to be killed.
 fn zdb_output(dir: &Path, args: &[&str], secs: u64) -> Option<std::process::Output> {
     use std::io::Read;
     use std::process::Stdio;
-    let mut child = Command::new("zdb")
+    let mut child = zdb()
         .args(["-e", "-p"])
         .arg(dir)
         .args(args)

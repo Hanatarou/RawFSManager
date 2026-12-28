@@ -19,7 +19,7 @@ use rawfscore::fs_zfs::ZfsFs;
 use rawfscore::undel_core::{Candidate, Kind, Origin, Scan, State, Step, Undelete};
 use sha2::{Digest, Sha256};
 
-use crate::zfs_common::{copy_sparse, fixtures, open_ro, open_rw, read_stepped};
+use crate::zfs_common::{copy_sparse, fixtures, open_ro, open_rw, read_stepped, zdb};
 
 // ------------------------------------------------------------------------------------------------
 // Helpers
@@ -484,7 +484,7 @@ fn zdb_present() -> bool {
 /// The files and folders of one dataset (`txg`: as of that transaction group)
 /// as zdb lists them; None when zdb cannot open it.
 fn zdb_objects(dir: &Path, dataset: &str, txg: Option<u64>) -> Option<Vec<ZObj>> {
-    let mut cmd = Command::new("zdb");
+    let mut cmd = zdb();
     cmd.args(["-e", "-p"]).arg(dir);
     if let Some(t) = txg {
         cmd.arg("-t").arg(t.to_string());
@@ -599,7 +599,7 @@ fn older_uberblocks_have_the_deleted_files() {
 /// The older states zdb can open (`-t`), newest first, with the objects of
 /// `dataset` in each: the judge of the older uberblock source.
 fn zdb_states(dir: &Path, pool: &str, dataset: &str) -> Vec<(u64, Vec<ZObj>)> {
-    let u = Command::new("zdb").args(["-e", "-p"]).arg(dir).args(["-u", pool]).output().expect("zdb -u");
+    let u = zdb().args(["-e", "-p"]).arg(dir).args(["-u", pool]).output().expect("zdb -u");
     let text = String::from_utf8_lossy(&u.stdout).into_owned();
     let active: u64 = text
         .lines()
