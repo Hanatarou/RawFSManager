@@ -11,11 +11,23 @@ set -euo pipefail
 D="${1:-$RAWFS_WORK/nbsdvm}"
 mkdir -p "$D/dl"
 U=https://cdn.netbsd.org/pub/NetBSD/images/10.2
-[ -f "$D/dl/NetBSD-10.2-amd64-live.img.gz" ] || curl -sSf -o "$D/dl/NetBSD-10.2-amd64-live.img.gz" "$U/NetBSD-10.2-amd64-live.img.gz"
-curl -sSf -o "$D/dl/MD5" "$U/MD5"
+# A large file from a busy server: up to 10 tries, each continuing where the last
+# one stopped, and a try that stalls for a minute is given up. The file gets its
+# name only when it is whole.
+F=NetBSD-10.2-amd64-live.img.gz
+get() { curl -sSf --connect-timeout 30 --speed-limit 10000 --speed-time 60 "$@"; }
+if [ ! -f "$D/dl/$F" ]; then
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        get -C - -o "$D/dl/$F.part" "$U/$F" && { mv "$D/dl/$F.part" "$D/dl/$F"; break; }
+        echo "download of $F failed (try $i of 10)" >&2
+        sleep 10
+    done
+    [ -f "$D/dl/$F" ] || { echo "could not download $U/$F" >&2; exit 1; }
+fi
+get --retry 5 -o "$D/dl/MD5" "$U/MD5"
 want=$(awk '/amd64-live.img.gz/ {print $4}' "$D/dl/MD5")
 got=$(md5sum "$D/dl/NetBSD-10.2-amd64-live.img.gz" | cut -d' ' -f1)
-[ "$want" = "$got" ] || { echo "MD5 mismatch: $want vs $got"; exit 1; }
+[ "$want" = "$got" ] || { echo "MD5 mismatch: $want vs $got"; rm -f "$D/dl/$F"; exit 1; }
 gunzip -c "$D/dl/NetBSD-10.2-amd64-live.img.gz" > "$D/live.img"
 python3 -I - "$D/live.img" <<'PY'
 import sys

@@ -41,7 +41,7 @@ export RAWFS_REQUIRE_TOOLS=1 RAWFS_REQUIRE_FIXTURES=1
 N42=${UFS42_JUDGE:-/tmp/ufs42-judge}
 [ -x "$N42/fsck_ffs" ] || "$HERE/judge_ufs42.sh" "$N42" || exit 1
 export RAWFS_NBSD_FSCK="$N42/fsck_ffs"
-[ -f $RAWFS_WORK/nbsdvm/live.img ] || "$HERE/nbsd_prep_live.sh"
+[ -f $RAWFS_WORK/nbsdvm/live.img ] || "$HERE/nbsd_prep_live.sh" || exit 1
 cd "$ROOT"
 FAIL=0
 step() { echo; echo "######## $*"; }
