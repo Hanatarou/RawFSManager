@@ -13,7 +13,7 @@ jobs:
   version:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: The tag matches Cargo.toml and the FileVersion of app.rc
         if: github.event_name == 'release'
@@ -36,7 +36,7 @@ jobs:
   clippy:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Rust nightly
         run: rustup toolchain install nightly --profile minimal --component rust-src --component clippy --target x86_64-pc-windows-msvc
@@ -48,7 +48,7 @@ jobs:
     needs: version
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Rust nightly
         run: rustup toolchain install nightly --profile minimal --component rust-src --target x86_64-pc-windows-msvc
@@ -86,7 +86,7 @@ jobs:
           Compress-Archive -Path pkg/* -DestinationPath RawFSManager-windows-x64.zip
 
       - name: Keep the zip as a build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: RawFSManager-windows-x64
           path: RawFSManager-windows-x64.zip
@@ -100,7 +100,7 @@ jobs:
       contents: write
     steps:
       - name: Get the zip of the build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: RawFSManager-windows-x64
 

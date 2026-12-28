@@ -19,10 +19,10 @@ jobs:
       matrix:
         script: [undel_make_mac, undel_make_mac2]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Make the volumes
         run: cd tools && bash ./${{ matrix.script }}.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.script }}
           path: tools/out/
@@ -39,9 +39,9 @@ jobs:
       matrix:
         lane: [host, vm, zfs, reiser4, freebsd, netbsd]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: matrix.lane == 'vm'
         with:
           pattern: undel_make_mac*
@@ -63,7 +63,7 @@ jobs:
       - name: Recipes
         run: |
           sudo -E env "PATH=/usr/local/sbin:$PATH" MAC_DIR="$PWD/target/mac" tools/recipes.sh ${{ matrix.lane }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: images-${{ matrix.lane }}

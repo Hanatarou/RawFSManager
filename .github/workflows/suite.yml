@@ -16,7 +16,7 @@ jobs:
     outputs:
       key: ${{ steps.key.outputs.key }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # same key: what was built before is taken as it is
       - id: key
         run: echo "key=suite-${{ hashFiles('tools/install_judges.sh', 'tools/judge_ufs42.sh', 'tools/vm2/**', 'tools/suite.sh', '.github/workflows/suite.yml') }}" >> "$GITHUB_OUTPUT"
@@ -24,7 +24,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: suite
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         id: built
         with:
           path: /tmp/prepared.tar
@@ -77,13 +77,13 @@ jobs:
           - { name: zfs, lane: zfs, args: "" }
           - { name: bsd, lane: bsd, args: "" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: suite
           save-if: false
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v5
         with:
           path: /tmp/prepared.tar
           key: ${{ needs.prepare.outputs.key }}
@@ -104,7 +104,7 @@ jobs:
         run: |
           export RAWFS_APFSREAD=/usr/local/bin/apfsread RAWFS_APFSFUSE=/usr/local/bin/apfs-fuse
           sudo -E env "PATH=/usr/local/sbin:$PATH" PAR=0 PROGRAM_ARGS="${{ matrix.args }}" tools/suite.sh ${{ matrix.lane }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: suite-${{ strategy.job-index }}
