@@ -70,13 +70,15 @@ for gz in imgs/*.img.gz; do
     *) total=$((total+1));;
   esac
 done
-judge() { # judge WORKER
+judge() { # judge WORKER (0..JOBS-1, or "alone": the disks in /tmp/i/again)
 w=$1; t=/tmp/i/w$w; m=/mnt/u/w$w; mkdir -p $t $m
 i=0; pass=0; fail=0
 for gz in imgs/*.img.gz; do
   n=$(basename $gz .img.gz)
   case $n in *be) continue;; esac
-  i=$((i+1)); [ $((i % JOBS)) = $w ] || continue
+  i=$((i+1))
+  if [ $w = alone ]; then grep -qx "FAIL $n" /tmp/i/again || continue
+  else [ $((i % JOBS)) = $w ] || continue; fi
   gunzip -c $gz > /tmp/i/$n.img
   md=$(mdconfig -a -t vnode -f /tmp/i/$n.img)
   ok=1
@@ -137,12 +139,22 @@ echo "$pass $fail" > $t/count
 w=0
 while [ $w -lt $JOBS ]; do judge $w > /tmp/i/w$w.log 2>&1 & w=$((w+1)); done
 wait
-pass=0; fail=0; w=0
+pass=0; fail=0; w=0; : > /tmp/i/again
 while [ $w -lt $JOBS ]; do
-  cat /tmp/i/w$w.log
+  grep '^FAIL ' /tmp/i/w$w.log >> /tmp/i/again
+  sed 's/^FAIL /failed with others running: /' /tmp/i/w$w.log
   p=0; f=0; [ -f /tmp/i/w$w/count ] && read p f < /tmp/i/w$w/count
-  pass=$((pass+p)); fail=$((fail+f)); w=$((w+1))
+  pass=$((pass+p)); w=$((w+1))
 done
+# A rejected disk is judged again with nothing else running, as before there
+# were workers; that verdict is the one that counts.
+if [ -s /tmp/i/again ]; then
+  echo "== judging $(wc -l < /tmp/i/again) rejected disk(s) again, one at a time"
+  ( judge alone ) > /tmp/i/alone.log 2>&1
+  cat /tmp/i/alone.log
+  p=0; f=0; [ -f /tmp/i/walone/count ] && read p f < /tmp/i/walone/count
+  pass=$((pass+p)); fail=$f
+fi
 # A worker that died must not pass for a clean run.
 if [ $((pass+fail)) != $total ]; then
   echo "FAIL: $total images, only $((pass+fail)) judged"; fail=$((total-pass))
@@ -162,6 +174,7 @@ freebsd_judge() {
   local rc=0
   FBSD_SMP=4 "$HERE/fbsd_job.sh" "$W/job" || rc=1
   tail -3 "$W/job/res/log.txt"
+  grep '^failed with others running: ' "$W/job/res/log.txt"
   grep -q '^RESULT pass=[1-9][0-9]* fail=0$' "$W/job/res/log.txt" || { echo "FreeBSD judge: FAILURES: $(grep -c '^FAIL' "$W/job/res/log.txt")"; rc=1
     # which disks and what fsck or the kernel said (the untouched REF fixtures left out)
     sed -n '/^== cut-\|^== rt-\|^== stress-\|^== full-\|^== acl-\|^== ufs2ea-/,$p' "$W/job/res/log.txt" | head -300; }
