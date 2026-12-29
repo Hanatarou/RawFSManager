@@ -56,9 +56,20 @@ def slow(s):
 p.expect(b"Autoboot in", timeout=600)
 p.send(b"\x1b")
 p.expect(b"OK ", timeout=120)
-slow(b"set console=comconsole\r"); time.sleep(3)
-slow(b"boot\r")
-p.expect(b"login: ", timeout=1800)
+# The serial line sometimes garbles a key ("bo\0t"): the loader answers
+# "unknown command" and would sit at its prompt, so the line is typed again.
+for _ in range(5):
+    slow(b"set console=comconsole\r")
+    if p.expect([b"unknown command", pexpect.TIMEOUT], timeout=3) == 1:
+        break
+    p.expect(b"OK ", timeout=60)
+for _ in range(5):
+    slow(b"boot\r")
+    if p.expect([b"login: ", b"unknown command"], timeout=1800) == 0:
+        break
+    p.expect(b"OK ", timeout=60)
+else:
+    sys.exit("the loader did not accept 'boot' in five tries")
 p.send(b"root\r")
 p.expect(b"# ", timeout=300)
 p.send(b"stty -echo; PS1='FBSD> '; export PS1\r")
