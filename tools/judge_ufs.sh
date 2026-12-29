@@ -59,17 +59,32 @@ for gz in /job/ref/*.img.gz; do
   echo "== REF $n (untouched fixture)"; fsck_ffs -n /dev/$md; echo "REF $n exit $?"
   mdconfig -d -u $md; rm -f /tmp/i/$n.img
 done
+# The images are judged JOBS at a time: worker w takes every JOBS-th image and
+# has its own work folder, mount point and log.
+JOBS=4
+total=0
 for gz in imgs/*.img.gz; do
   n=$(basename $gz .img.gz)
-  case $n in *be) echo "== $n: big-endian, judged by NetBSD (FreeBSD: endian mismatch)"; continue;; esac
+  case $n in
+    *be) echo "== $n: big-endian, judged by NetBSD (FreeBSD: endian mismatch)";;
+    *) total=$((total+1));;
+  esac
+done
+judge() { # judge WORKER
+w=$1; t=/tmp/i/w$w; m=/mnt/u/w$w; mkdir -p $t $m
+i=0; pass=0; fail=0
+for gz in imgs/*.img.gz; do
+  n=$(basename $gz .img.gz)
+  case $n in *be) continue;; esac
+  i=$((i+1)); [ $((i % JOBS)) = $w ] || continue
   gunzip -c $gz > /tmp/i/$n.img
   md=$(mdconfig -a -t vnode -f /tmp/i/$n.img)
   ok=1
   case $n in
     cut-*)
-      fsck_ffs -p /dev/$md > /tmp/i/p.txt 2>&1; rc=$?
-      if [ $rc != 0 ]; then ok=0; echo "== $n: fsck_ffs -p exit $rc"; cat /tmp/i/p.txt; fi
-      fsck_ffs -n /dev/$md > /tmp/i/n.txt 2>&1; rc=$?
+      fsck_ffs -p /dev/$md > $t/p.txt 2>&1; rc=$?
+      if [ $rc != 0 ]; then ok=0; echo "== $n: fsck_ffs -p exit $rc"; cat $t/p.txt; fi
+      fsck_ffs -n /dev/$md > $t/n.txt 2>&1; rc=$?
       # After a cut inside mkdir/rmdir of a volume without soft updates the
       # parent's link count was raised before its entry existed; FreeBSD's
       # linkup() (dir.c) reconnects the orphan and marks the volume clean but
@@ -77,39 +92,39 @@ for gz in imgs/*.img.gz; do
       # a real kernel crash at the same point gives the same). Only "count too
       # high" of directories is accepted, then fsck_ffs -y must repair it and
       # the volume must come out with nothing at all to report.
-      if grep -q '^LINK COUNT DIR I=' /tmp/i/n.txt && awk '/ SHOULD BE /{ if ($NF+0 >= $(NF-3)+0) bad=1 } END{exit bad}' /tmp/i/n.txt; then
-        grep -v -e '^LINK COUNT DIR I=' -e ' SHOULD BE ' -e '^ADJUST? no$' /tmp/i/n.txt > /tmp/i/n.f; mv /tmp/i/n.f /tmp/i/n.txt
-        fsck_ffs -y /dev/$md > /tmp/i/y.txt 2>&1 || { ok=0; echo "== $n: fsck_ffs -y"; cat /tmp/i/y.txt; }
-        fsck_ffs -n /dev/$md > /tmp/i/n3.txt 2>&1 || { ok=0; echo "== $n: fsck_ffs -n after -y"; cat /tmp/i/n3.txt; }
-        if findings /tmp/i/n3.txt; then ok=0; echo "== $n: fsck_ffs -n after -y"; cat /tmp/i/n3.txt; fi
+      if grep -q '^LINK COUNT DIR I=' $t/n.txt && awk '/ SHOULD BE /{ if ($NF+0 >= $(NF-3)+0) bad=1 } END{exit bad}' $t/n.txt; then
+        grep -v -e '^LINK COUNT DIR I=' -e ' SHOULD BE ' -e '^ADJUST? no$' $t/n.txt > $t/n.f; mv $t/n.f $t/n.txt
+        fsck_ffs -y /dev/$md > $t/y.txt 2>&1 || { ok=0; echo "== $n: fsck_ffs -y"; cat $t/y.txt; }
+        fsck_ffs -n /dev/$md > $t/n3.txt 2>&1 || { ok=0; echo "== $n: fsck_ffs -n after -y"; cat $t/n3.txt; }
+        if findings $t/n3.txt; then ok=0; echo "== $n: fsck_ffs -n after -y"; cat $t/n3.txt; fi
       fi
-      if [ $rc != 0 ] || findings -e 'mark file system clean' -e 'FILE SYSTEM CLEAN' /tmp/i/n.txt; then
-        ok=0; echo "== $n: fsck_ffs -n after preen (exit $rc)"; cat /tmp/i/n.txt; fi
-      if mount -o ro /dev/$md /mnt/u; then
-        find /mnt/u -type f -exec cat {} + > /dev/null || { ok=0; echo "== $n: read error"; }
-        umount /mnt/u
+      if [ $rc != 0 ] || findings -e 'mark file system clean' -e 'FILE SYSTEM CLEAN' $t/n.txt; then
+        ok=0; echo "== $n: fsck_ffs -n after preen (exit $rc)"; cat $t/n.txt; fi
+      if mount -o ro /dev/$md $m; then
+        find $m -type f -exec cat {} + > /dev/null || { ok=0; echo "== $n: read error"; }
+        umount $m
       else ok=0; echo "== $n: mount failed"; fi
       ;;
     *)
-      fsck_ffs -n /dev/$md > /tmp/i/n.txt 2>&1; rc=$?
-      mkok $n /tmp/i/n.txt
-      if [ $rc != 0 ] || findings /tmp/i/n.txt; then
-        ok=0; echo "== $n: fsck_ffs -n (exit $rc)"; cat /tmp/i/n.txt; fi
-      if mount /dev/$md /mnt/u; then
-        ( cd /mnt/u
+      fsck_ffs -n /dev/$md > $t/n.txt 2>&1; rc=$?
+      mkok $n $t/n.txt
+      if [ $rc != 0 ] || findings $t/n.txt; then
+        ok=0; echo "== $n: fsck_ffs -n (exit $rc)"; cat $t/n.txt; fi
+      if mount /dev/$md $m; then
+        ( cd $m
           find . -mindepth 1 -print0 | sort -z | xargs -0 stat -f '%HT|%N|%Op|%u|%g|%Of|%z|%l|%i'
           find . -type f -print0 | sort -z | xargs -0 sha256 -r | sed 's/^\([0-9a-f]*\) \(.*\)$/H|\2|\1/'
           find . -type l | sort | while IFS= read -r p; do echo "L|$p|$(readlink "$p")"; done
         ) > /job/res/$n.manifest || ok=0
         # The kernel writes on what the engine wrote.
-        mkdir /mnt/u/kernel-dir && cp /COPYRIGHT /mnt/u/kernel-dir/copyright \
-          && dd if=/dev/zero of=/mnt/u/kernel-dir/zeros bs=64k count=20 2>/dev/null \
-          && rm -rf /mnt/u/w/d0 2>/dev/null; sync
-        umount /mnt/u || ok=0
-        fsck_ffs -n /dev/$md > /tmp/i/n2.txt 2>&1; rc=$?
-        mkok $n /tmp/i/n2.txt
-        if [ $rc != 0 ] || findings /tmp/i/n2.txt; then
-          ok=0; echo "== $n: fsck_ffs -n after kernel writes (exit $rc)"; cat /tmp/i/n2.txt; fi
+        mkdir $m/kernel-dir && cp /COPYRIGHT $m/kernel-dir/copyright \
+          && dd if=/dev/zero of=$m/kernel-dir/zeros bs=64k count=20 2>/dev/null \
+          && rm -rf $m/w/d0 2>/dev/null; sync
+        umount $m || ok=0
+        fsck_ffs -n /dev/$md > $t/n2.txt 2>&1; rc=$?
+        mkok $n $t/n2.txt
+        if [ $rc != 0 ] || findings $t/n2.txt; then
+          ok=0; echo "== $n: fsck_ffs -n after kernel writes (exit $rc)"; cat $t/n2.txt; fi
         case $n in rt-*|stress-*) gzip -n -c /tmp/i/$n.img > /job/res/kw-$n.img.gz;; esac
       else ok=0; echo "== $n: mount failed"; fi
       ;;
@@ -117,6 +132,21 @@ for gz in imgs/*.img.gz; do
   mdconfig -d -u $md; rm -f /tmp/i/$n.img
   if [ $ok = 1 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $n"; fi
 done
+echo "$pass $fail" > $t/count
+}
+w=0
+while [ $w -lt $JOBS ]; do judge $w > /tmp/i/w$w.log 2>&1 & w=$((w+1)); done
+wait
+pass=0; fail=0; w=0
+while [ $w -lt $JOBS ]; do
+  cat /tmp/i/w$w.log
+  p=0; f=0; [ -f /tmp/i/w$w/count ] && read p f < /tmp/i/w$w/count
+  pass=$((pass+p)); fail=$((fail+f)); w=$((w+1))
+done
+# A worker that died must not pass for a clean run.
+if [ $((pass+fail)) != $total ]; then
+  echo "FAIL: $total images, only $((pass+fail)) judged"; fail=$((total-pass))
+fi
 echo "RESULT pass=$pass fail=$fail"
 EOS
 RC=$TESTS_FAILED
@@ -130,7 +160,7 @@ fi
 freebsd_judge() {
   echo "######## [$(date +%T)] judge_ufs: FreeBSD VM"
   local rc=0
-  "$HERE/fbsd_job.sh" "$W/job" || rc=1
+  FBSD_SMP=4 "$HERE/fbsd_job.sh" "$W/job" || rc=1
   tail -3 "$W/job/res/log.txt"
   grep -q '^RESULT pass=[1-9][0-9]* fail=0$' "$W/job/res/log.txt" || { echo "FreeBSD judge: FAILURES: $(grep -c '^FAIL' "$W/job/res/log.txt")"; rc=1; }
   echo "######## [$(date +%T)] judge_ufs: FreeBSD done"

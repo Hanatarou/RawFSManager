@@ -14,7 +14,7 @@ The stock image's loader only talks on the serial line when told so, and its
 console input needs slow typing under TCG: the loader is interrupted and
 `set console=comconsole` typed one key at a time.
 Environment: FBSD_IMG (raw image), FBSD_TIMEOUT (seconds for run.sh, default
-3600), FBSD_MEM (MiB, default 1024), FBSD_OUT_MB (size of the result disk,
+3600), FBSD_MEM (MiB, default 1024), FBSD_SMP (processors, default 2), FBSD_OUT_MB (size of the result disk,
 default 1024).
 """
 import os, sys, io, tarfile, time, subprocess
@@ -42,7 +42,7 @@ with open(outp, "wb") as f:
     f.truncate(out_mb << 20)
 
 KVM = os.access("/dev/kvm", os.R_OK | os.W_OK)
-cmd = ["qemu-system-x86_64", "-m", mem, "-smp", "2", "-cpu", "host" if KVM else "qemu64", "-machine", "pc",
+cmd = ["qemu-system-x86_64", "-m", mem, "-smp", os.environ.get("FBSD_SMP", "2"), "-cpu", "host" if KVM else "qemu64", "-machine", "pc",
        *(["-accel", "kvm"] if KVM else ["-accel", "tcg,thread=multi,tb-size=256"]), "-display", "none", "-nographic", "-monitor", "none", "-nic", "none",
        "-drive", f"file={img},format=raw,if=virtio,snapshot=on",
        "-drive", f"file={tmp}/in.img,format=raw,if=virtio,snapshot=on",
