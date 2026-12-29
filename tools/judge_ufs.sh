@@ -120,18 +120,26 @@ done
 echo "RESULT pass=$pass fail=$fail"
 EOS
 RC=$TESTS_FAILED
-echo "######## [$(date +%T)] judge_ufs: FreeBSD VM"
+# The three virtual machines run side by side. Each reads the images and writes
+# its own files; the FreeBSD results folder is emptied before any of them starts.
 if [ $SKIP_FBSD = 0 ]; then
-rm -rf "$W/job/res" "$W/job/ref"; mkdir -p "$W/job/ref"
-tar -xJf "$ROOT/fixtures/ufs/ufs-images.tar.xz" -C "$W/job/ref" --strip-components=1 ufs/mk2le.img.gz
-"$HERE/fbsd_job.sh" "$W/job" || RC=1
-tail -3 "$W/job/res/log.txt"
-grep -q '^RESULT pass=[1-9][0-9]* fail=0$' "$W/job/res/log.txt" || { echo "FreeBSD judge: FAILURES: $(grep -c '^FAIL' "$W/job/res/log.txt")"; RC=1; }
-
+  rm -rf "$W/job/res" "$W/job/ref"; mkdir -p "$W/job/ref"
+  tar -xJf "$ROOT/fixtures/ufs/ufs-images.tar.xz" -C "$W/job/ref" --strip-components=1 ufs/mk2le.img.gz
 fi
 
-echo "######## [$(date +%T)] judge_ufs: Linux VM"
-if [ $SKIP_LINUX = 0 ]; then
+freebsd_judge() {
+  echo "######## [$(date +%T)] judge_ufs: FreeBSD VM"
+  local rc=0
+  "$HERE/fbsd_job.sh" "$W/job" || rc=1
+  tail -3 "$W/job/res/log.txt"
+  grep -q '^RESULT pass=[1-9][0-9]* fail=0$' "$W/job/res/log.txt" || { echo "FreeBSD judge: FAILURES: $(grep -c '^FAIL' "$W/job/res/log.txt")"; rc=1; }
+  echo "######## [$(date +%T)] judge_ufs: FreeBSD done"
+  return $rc
+}
+
+linux_judge() {
+  echo "######## [$(date +%T)] judge_ufs: Linux VM"
+  local rc=0
   mkdir -p "$W/linux"
   cat > "$W/linux/run.sh" <<EOS
 #!/bin/bash
@@ -157,12 +165,28 @@ echo "LINUX RESULT pass=\$pass fail=\$fail skipped=\$skip" | tee res/log.txt
 EOS
   chmod +x "$W/linux/run.sh"
   "$HERE/linux_vm_job.sh" "$W/linux/run.sh" | tee "$W/linux/vm.log" | tail -5
-  grep -q '^LINUX RESULT pass=[0-9]* fail=0 skipped=[0-9]*$' "$W/linux/vm.log" || { echo "Linux judge: FAILURES"; RC=1; }
-fi
+  grep -q '^LINUX RESULT pass=[0-9]* fail=0 skipped=[0-9]*$' "$W/linux/vm.log" || { echo "Linux judge: FAILURES"; rc=1; }
+  echo "######## [$(date +%T)] judge_ufs: Linux done"
+  return $rc
+}
 
-echo "######## [$(date +%T)] judge_ufs: NetBSD VM"
 # big-endian images: NetBSD VM (FreeBSD cannot), manifests and kernel writes into job/res
-[ $SKIP_BE = 1 ] || "$HERE/judge_ufs_be.sh" "$W" || RC=1
+netbsd_judge() {
+  echo "######## [$(date +%T)] judge_ufs: NetBSD VM"
+  local rc=0
+  "$HERE/judge_ufs_be.sh" "$W" || rc=1
+  echo "######## [$(date +%T)] judge_ufs: NetBSD done"
+  return $rc
+}
+
+parts=()
+[ $SKIP_FBSD = 1 ] || parts+=(freebsd_judge)
+[ $SKIP_LINUX = 1 ] || parts+=(linux_judge)
+[ $SKIP_BE = 1 ] || parts+=(netbsd_judge)
+pids=()
+for p in ${parts[@]+"${parts[@]}"}; do "$p" > "$W/$p.out" 2>&1 & pids+=($!); done
+i=0
+for p in ${parts[@]+"${parts[@]}"}; do wait "${pids[$i]}" || RC=1; cat "$W/$p.out"; i=$((i + 1)); done
 
 echo "######## [$(date +%T)] judge_ufs: comparing the results"
 ( cd "$ROOT" && UFS_JUDGE_RESULTS="$W" RAWFS_SKIP_RESOURCES=1 CARGO_BUILD_JOBS=1 \
