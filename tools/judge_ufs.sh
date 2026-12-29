@@ -162,7 +162,9 @@ freebsd_judge() {
   local rc=0
   FBSD_SMP=4 "$HERE/fbsd_job.sh" "$W/job" || rc=1
   tail -3 "$W/job/res/log.txt"
-  grep -q '^RESULT pass=[1-9][0-9]* fail=0$' "$W/job/res/log.txt" || { echo "FreeBSD judge: FAILURES: $(grep -c '^FAIL' "$W/job/res/log.txt")"; rc=1; }
+  grep -q '^RESULT pass=[1-9][0-9]* fail=0$' "$W/job/res/log.txt" || { echo "FreeBSD judge: FAILURES: $(grep -c '^FAIL' "$W/job/res/log.txt")"; rc=1
+    # which disks and what fsck or the kernel said (the untouched REF fixtures left out)
+    sed -n '/^== cut-\|^== rt-\|^== stress-\|^== full-\|^== acl-\|^== ufs2ea-/,$p' "$W/job/res/log.txt" | head -300; }
   echo "######## [$(date +%T)] judge_ufs: FreeBSD done"
   return $rc
 }
